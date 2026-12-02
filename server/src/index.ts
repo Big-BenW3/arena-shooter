@@ -5,6 +5,7 @@
  */
 import { config, isOriginAllowed, normalizeOrigin } from './config';
 import { healthResponse } from './http/health';
+import { StaticFiles } from './http/static';
 import { RoomManager } from './rooms/RoomManager';
 import { PairingService } from './pairing/PairingService';
 import { ResumeTokenService } from './pairing/ResumeTokenService';
@@ -14,6 +15,13 @@ import { SocketRegistry, send, type SocketData, type AppSocket } from './ws/sock
 import { randomUUID } from 'node:crypto';
 
 const registry = new SocketRegistry();
+
+/** The built frontend, served by this same service (single-service deploy).
+ *  No-op locally until `bun run --cwd web build` has produced web/dist. */
+const staticFiles = new StaticFiles(config.staticDir);
+if (staticFiles.enabled) {
+  console.log(`[arena-shooter] serving the built frontend from ${config.staticDir}`);
+}
 
 const pairing = new PairingService(config.pairingTokenTtlMs);
 const resume = new ResumeTokenService(config.resumeTokenTtlMs);
@@ -51,7 +59,9 @@ const server = Bun.serve<SocketData>({
 
     if (url.pathname === '/ws') {
       const origin = req.headers.get('origin');
-      if (!isOriginAllowed(origin)) {
+      // Same-origin (single-service) and dev are both allowed; see
+      // config.isOriginAllowed for the full gate.
+      if (!isOriginAllowed(origin, url.host)) {
         return new Response('Forbidden origin', { status: 403 });
       }
       const ok = srv.upgrade(req, {
@@ -65,6 +75,13 @@ const server = Bun.serve<SocketData>({
         } satisfies SocketData,
       });
       return ok ? undefined : new Response('WebSocket upgrade failed', { status: 400 });
+    }
+
+    // Everything else is the built frontend (single-service deployment), so a
+    // phone can open the exact same URL the laptop used.
+    if (url.pathname !== '/health') {
+      const page = staticFiles.respond(url.pathname, req.method);
+      if (page) return page;
     }
 
     return new Response('arena-shooter server', { status: 200 });

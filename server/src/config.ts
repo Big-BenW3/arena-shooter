@@ -1,5 +1,6 @@
 /** Runtime configuration, read from env with safe defaults. */
 import { RATES, ROOM } from '@arena/shared';
+import { resolve } from 'node:path';
 
 function num(name: string, fallback: number): number {
   const v = process.env[name];
@@ -41,12 +42,35 @@ export const config = {
   matchDurationMs: num('MATCH_DURATION', 180) * 1000,
   /** First-to-N kills ends the match. Labeled default: 25. */
   killLimit: num('KILL_LIMIT', 25),
+  /**
+   * Directory of the built frontend served by this same service (the
+   * single-service deployment). Defaults to the repo's web/dist; set
+   * STATIC_DIR explicitly in the container. When the directory has no build,
+   * the root path just answers with the plain server banner.
+   */
+  staticDir: process.env.STATIC_DIR ?? resolve(import.meta.dir, '../../web/dist'),
 } as const;
 
-export function isOriginAllowed(origin: string | null): boolean {
+/**
+ * Origin gate. Always allowed:
+ *  - dev (any origin, so LAN/tunnel testing just works);
+ *  - the SAME host that served the request (single-service deployment — the
+ *    page and the socket share one origin, which is the whole point);
+ *  - anything explicitly listed in ALLOWED_ORIGINS (split deployment).
+ */
+export function isOriginAllowed(origin: string | null, requestHost?: string | null): boolean {
   if (config.nodeEnv !== 'production') return true; // permissive in dev
   if (!origin) return false;
-  return config.allowedOrigins.includes(origin);
+  if (config.allowedOrigins.includes(origin)) return true;
+  if (requestHost) {
+    try {
+      const o = new URL(origin);
+      if (o.host === requestHost) return true;
+    } catch {
+      /* malformed origin — fall through to the reject */
+    }
+  }
+  return false;
 }
 
 /**

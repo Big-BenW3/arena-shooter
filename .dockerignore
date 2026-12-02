@@ -3,17 +3,15 @@
 # to keep the context upload to Render small and the build fast.
 #
 # Note: nothing here changes the image contents — `bun install` runs inside the
-# image, and the server image never contains the frontend (web/ deploys to
-# Vercel).
+# image. The single-service image BUILDS the frontend inside the image
+# (COPY web ./web; bun run --cwd web build), so web SOURCE is needed in the
+# context — but its node_modules/dist are rebuilt inside.
 
 # Dependencies and build outputs (rebuilt inside the image)
 node_modules
 **/node_modules
 dist
 **/dist
-
-# Frontend (Vercel target, not part of the server image)
-web
 
 # VCS / CI / docs (irrelevant to the image)
 .git

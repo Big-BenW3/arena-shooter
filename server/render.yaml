@@ -1,15 +1,16 @@
-# Render blueprint — one persistent Bun Web Service.
-# Docs: https://render.com/docs/blueprint-spec
+# Render blueprint — ONE service: the game server AND the built frontend
+# (single-service deployment; see server/Dockerfile). Laptop and phone share a
+# single origin, so no cross-origin wiring and no build-time server URL.
 #
-# Deploy: New -> Blueprint -> pick this repo, or New -> Web Service with
+# Docs: https://render.com/docs/blueprint-spec
+# Deploy: New -> Blueprint -> pick this repo (or New -> Web Service with
 # Runtime = Docker, Dockerfile Path = server/Dockerfile, Docker Build Context
-# Directory = repo root (the build context MUST be the root: the Dockerfile
-# needs root package.json, bun.lock and the workspace manifests).
+# Directory = repo ROOT — the build context must be the root because the
+# Dockerfile needs the root package.json, bun.lock and workspace manifests).
 services:
   - type: web
-    name: arena-shooter-server
+    name: arena-shooter
     runtime: docker
-    # Build from the repo root so the Dockerfile can see the workspace.
     dockerfilePath: ./server/Dockerfile
     dockerContext: .
     plan: free
@@ -19,14 +20,13 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      # NOTE: PORT is intentionally NOT set here — Render injects $PORT into the
-      # container at runtime and the server binds it (server/src/index.ts).
-      # ALLOWED_ORIGINS and CONTROLLER_ORIGIN are `sync: false` (no value baked
-      # in): set their values in the Render dashboard after the frontend deploys.
+      # NOTE: PORT is intentionally NOT set — Render injects $PORT at runtime
+      # and the server binds it (server/src/index.ts).
+      # Single-service note: the WS origin gate accepts same-origin requests
+      # automatically (page and socket share this service's host), so
+      # ALLOWED_ORIGINS is optional here — set it only if you ALSO serve the
+      # frontend from somewhere else (the split Vercel deployment).
       - key: ALLOWED_ORIGINS
-        # Set this to your Vercel URL(s) after the frontend is deployed.
-        # Comma-separated, no trailing slash, e.g.
-        # https://<project>.vercel.app,https://<project>-git-main-yourname.vercel.app
         sync: false
       - key: TICK_RATE
         value: "30"
@@ -36,8 +36,9 @@ services:
         value: "8"
       - key: PAIRING_TOKEN_TTL
         value: "120"
-      # Frontend origin used to build the controller QR URL when a laptop
-      # presents no Origin header (the per-request Origin always wins).
+      # The QR falls back to this only when a laptop presents no Origin header
+      # (the per-request Origin always wins — which it always does in
+      # single-service mode).
       - key: CONTROLLER_ORIGIN
         sync: false
       # Resume-token lifetime (seconds) and the laptop-drop grace window (seconds).

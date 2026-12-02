@@ -25,6 +25,42 @@ export type HelloProvider = () => ClientMessage | null;
  *  first) so a long outage can never build an unbounded replay backlog. */
 const MAX_QUEUE = 64;
 
+/** Where the override lives so LAN/tunnel testing survives a reload. */
+const SERVER_OVERRIDE_KEY = 'arena.serverUrl';
+
+/**
+ * Resolve the WebSocket URL:
+ *   1. `?server=ws://host:port` in the page URL (persisted to localStorage so
+ *      a reload keeps it) — the LAN/tunnel testing escape hatch;
+ *   2. the build-time VITE_SERVER_URL (the split deployment, Vercel →
+ *      Render);
+ *   3. the PAGE'S OWN ORIGIN (protocol-swapped) — the single-service
+ *      deployment, where one Render service serves both the pages and the
+ *      socket. This is the zero-config default.
+ */
+export function resolveServerUrl(): string {
+  let override: string | null = null;
+  try {
+    override = new URLSearchParams(location.search).get('server');
+    if (override) localStorage.setItem(SERVER_OVERRIDE_KEY, override);
+    else override = localStorage.getItem(SERVER_OVERRIDE_KEY);
+  } catch {
+    /* storage unavailable — build-time/default only */
+  }
+  if (override && /^wss?:\/\/.+/.test(override)) {
+    return override.replace(/\/$/, '') + '/ws';
+  }
+  const configured = import.meta.env.VITE_SERVER_URL as string | undefined;
+  if (configured) return configured.replace(/\/$/, '') + '/ws';
+  // Vite dev serves the pages from :5173 while the game server lives on :8080
+  // — the page's own origin has no socket there, so keep the old default.
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    if (location.port === '' || location.port === '5173') return 'ws://localhost:8080/ws';
+  }
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${location.host}/ws`;
+}
+
 export class Connection {
   private ws: WebSocket | null = null;
   private url: string;
@@ -35,7 +71,7 @@ export class Connection {
   private onMsg: MessageHandler = () => {};
   private onState: StateHandler = () => {};
 
-  constructor(serverUrl = import.meta.env.VITE_SERVER_URL ?? 'ws://localhost:8080') {
+  constructor(serverUrl = resolveServerUrl()) {
     this.url = serverUrl.replace(/\/$/, '') + '/ws';
   }
 
