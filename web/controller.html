@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Controller · Arena Shooter</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#140f0b;color:#f4efe6;
+    font-family:system-ui,sans-serif;
+    /* Block browser touch gestures so gameplay touches are ours. */
+    touch-action:none;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+  #pad{position:fixed;inset:0;touch-action:none}
+  #rotate{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:#140f0b;z-index:10}
+  /* Show a rotate prompt in portrait. */
+  @media (orientation:portrait){ #rotate{display:grid} }
+  #conn{position:fixed;top:8px;left:50%;transform:translateX(-50%);font-size:12px;
+    background:rgba(0,0,0,.4);padding:4px 10px;border-radius:999px}
+</style>
+</head>
+<body>
+  <!-- PHONE controller. Landscape. Left joystick = move, right surface = look,
+       buttons = actions. All drawn/handled in the controller module. -->
+  <div id="conn">connecting…</div>
+  <canvas id="pad"></canvas>
+  <div id="rotate"><div>↻<br>Rotate your phone to landscape</div></div>
+  <script type="module" src="/src/controller/main.ts"></script>
+</body>
+</html>

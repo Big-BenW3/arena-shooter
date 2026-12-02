@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice · Arena Shooter</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}#view{display:block;width:100vw;height:100vh}</style>
+</head>
+<body>
+  <!-- Practice reuses the real movement/aim/weapon systems against stationary
+       + moving targets (and bots if feasible). Shares the game render client;
+       networking is replaced by a local simulation. -->
+  <canvas id="view"></canvas>
+  <script type="module" src="/src/practice/main.ts"></script>
+</body>
+</html>

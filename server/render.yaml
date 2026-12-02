@@ -1,0 +1,30 @@
+# Render blueprint — one persistent Bun Web Service.
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: arena-shooter-server
+    runtime: docker
+    # Build from the repo root so the Dockerfile can see the workspace.
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ALLOWED_ORIGINS
+        # Set this to your Vercel URL(s) after the frontend is deployed.
+        sync: false
+      - key: TICK_RATE
+        value: "30"
+      - key: SNAPSHOT_RATE
+        value: "20"
+      - key: MAX_PLAYERS
+        value: "8"
+      - key: PAIRING_TOKEN_TTL
+        value: "120"
+# NOTE (Free tier): spins down after ~15 min idle (~1 min cold start),
+# 750 instance-hours/month, ephemeral disk, single instance, may restart
+# anytime. Incoming WS messages count as activity. See ARCHITECTURE §8.

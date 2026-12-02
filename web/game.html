@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arena Shooter</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000}
+  #view{display:block;width:100vw;height:100vh}
+  #hud{position:fixed;inset:0;pointer-events:none;color:#fff;font-family:system-ui,sans-serif}
+  #crosshair{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;opacity:.85}
+  #status{position:fixed;left:12px;top:10px;font-size:13px;background:rgba(0,0,0,.4);padding:6px 10px;border-radius:8px}
+</style>
+</head>
+<body>
+  <!-- LAPTOP first-person game client. Renders the world; input comes from the
+       paired phone via the server, not from this page. -->
+  <canvas id="view"></canvas>
+  <div id="hud"><div id="crosshair"></div><div id="status">connecting…</div></div>
+  <script type="module" src="/src/game/main.ts"></script>
+</body>
+</html>

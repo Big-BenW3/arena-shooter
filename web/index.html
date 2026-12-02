@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arena Shooter</title>
+<style>
+  body{margin:0;font-family:system-ui,sans-serif;background:#1a1410;color:#f4efe6;
+    display:grid;place-items:center;min-height:100vh}
+  .menu{text-align:center}
+  h1{font-size:40px;margin:0 0 24px}
+  button,input{font-size:17px;padding:12px 18px;border-radius:12px;border:2px solid #241c17;margin:6px}
+  button{background:#ff7a2f;color:#fff;font-weight:700;cursor:pointer}
+  .row{margin:10px 0}
+</style>
+</head>
+<body>
+  <div class="menu">
+    <h1>Arena Shooter</h1>
+    <div class="row"><input id="name" placeholder="Display name" maxlength="20"></div>
+    <div class="row">
+      <button id="create">Create Room</button>
+      <button id="join">Join Room</button>
+      <button id="practice">Practice</button>
+    </div>
+    <div class="row"><input id="code" placeholder="Room code (to join)" maxlength="4" style="text-transform:uppercase"></div>
+  </div>
+  <!-- Landing just routes to the other pages; the lobby holds the real logic. -->
+  <script type="module" src="/src/landing.ts"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "arena-shooter",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Browser multiplayer arena shooter — laptop game view + phone controller. Bun backend, static frontend.",
+  "workspaces": [
+    "packages/*",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev:server": "cd server && bun run dev",
+    "dev:web": "cd web && bun run dev",
+    "build": "cd web && bun run build",
+    "typecheck": "tsc -b --pretty"
+  },
+  "engines": {
+    "bun": ">=1.1.0"
+  }
+}
