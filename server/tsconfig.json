@@ -1,10 +1,9 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "outDir": "dist",
-    "rootDir": "src",
-    "noEmit": true
+    "composite": false,
+    "noEmit": true,
+    "types": ["bun-types"]
   },
-  "references": [{ "path": "../packages/shared" }],
   "include": ["src"]
 }

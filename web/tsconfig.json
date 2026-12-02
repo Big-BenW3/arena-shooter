@@ -1,9 +1,9 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["vite/client"],
-    "noEmit": true
+    "composite": false,
+    "noEmit": true,
+    "types": ["vite/client"]
   },
-  "references": [{ "path": "../packages/shared" }],
   "include": ["src", "vite.config.ts"]
 }

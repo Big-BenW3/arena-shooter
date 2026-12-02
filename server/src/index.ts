@@ -27,7 +27,7 @@ const ctx: AppContext = {
   },
 };
 
-const server = Bun.serve<SocketData, undefined>({
+const server = Bun.serve<SocketData>({
   port: config.port,
 
   fetch(req, srv) {

@@ -12,7 +12,11 @@
     "dev:server": "cd server && bun run dev",
     "dev:web": "cd web && bun run dev",
     "build": "cd web && bun run build",
-    "typecheck": "tsc -b --pretty"
+    "typecheck": "bun run --cwd packages/shared typecheck && bun run --cwd server typecheck && bun run --cwd web typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0",
+    "bun-types": "latest"
   },
   "engines": {
     "bun": ">=1.1.0"
