@@ -155,7 +155,7 @@ function frame(now: number) {
   // the interpolation buffer. Never raw local Date.now(), and never a stepped
   // offset — ClockSync smooths per sample and re-anchors only on a real clock
   // change, so a re-estimate can't teleport a remote.
-  remotes.update(net.clock.serverNow());
+  remotes.update(net.clock.serverNow(), dt);
   local.update();
   viewModel.update(dt);
 
