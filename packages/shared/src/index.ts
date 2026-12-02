@@ -4,3 +4,4 @@ export * from './input';
 export * from './snapshot';
 export * from './rooms';
 export * from './protocol';
+export * from './validate';

@@ -45,6 +45,22 @@ export interface PingMsg {
   t: 'ping';
   ts: number;
 }
+/** Re-attach an existing socket after navigation or a dropped connection. The
+ *  client presents the resumeToken it received in its last `welcome` (or the
+ *  bind token issued at pairing for a controller). Single-flight: the server
+ *  re-binds this socket to that playerId or replies error 'resume_failed'. */
+export interface ResumeMsg {
+  t: 'resume';
+  /** Which socket role is resuming. */
+  role: Role;
+  playerId: string;
+  roomCode: string;
+  token: string;
+}
+/** Host-only: request a rematch (server enforces host + phase). */
+export interface RematchMsg {
+  t: 'rematch';
+}
 
 export type ClientMessage =
   | CreateRoomMsg
@@ -54,7 +70,9 @@ export type ClientMessage =
   | ReadyMsg
   | StartMatchMsg
   | InputMsg
-  | PingMsg;
+  | PingMsg
+  | ResumeMsg
+  | RematchMsg;
 
 /* ----------------------------- Server → Client ---------------------------- */
 
@@ -63,6 +81,10 @@ export interface WelcomeMsg {
   playerId: string;
   roomCode: string;
   role: Role;
+  /** Fresh single-flight rebind token minted on EVERY welcome (create/join/
+   *  hello/resume). The client stores it (sessionStorage) and presents it in
+   *  a later `resume` to re-attach to the same player. Rotates each time. */
+  resumeToken: string;
 }
 export interface PairingTokenMsg {
   t: 'pairingToken';
@@ -109,6 +131,19 @@ export interface ErrorMsg {
   code: string;
   message: string;
 }
+/** One row of the end-of-match scoreboard. */
+export interface ScoreEntry {
+  playerId: string;
+  name: string;
+  character: CharacterId;   // already imported from './snapshot'
+  kills: number;
+  deaths: number;
+  score: number;
+}
+export interface ResultsMsg {
+  t: 'results';
+  scores: ScoreEntry[];
+}
 
 export type ServerMessage =
   | WelcomeMsg
@@ -121,7 +156,8 @@ export type ServerMessage =
   | ConnStateMsg
   | SessionEndedMsg
   | PongMsg
-  | ErrorMsg;
+  | ErrorMsg
+  | ResultsMsg;
 
 /* ------------------------------- Helpers ---------------------------------- */
 

@@ -59,4 +59,4 @@ export const CONN_STATE = {
 export type ConnStateValue = (typeof CONN_STATE)[keyof typeof CONN_STATE];
 
 /** Protocol version — bump on any breaking wire change. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
