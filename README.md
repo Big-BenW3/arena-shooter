@@ -51,10 +51,26 @@ cd server && bun run build        # typecheck / bundle (runs directly under Bun)
 
 ## Deploy
 
-- **Frontend → Vercel:** import `web/`, framework "Vite", set `VITE_SERVER_URL` to the Render wss:// URL. See `web/vercel.json`.
-- **Backend → Render:** one Bun Web Service from `server/Dockerfile`, described by `server/render.yaml`. Set env per `server/.env.example`. Health check path `/health`.
+**Frontend → Vercel** — import the repo, **Root Directory = `web/`**, framework Vite.
+`web/vercel.json` already matches (`bun run build` → `dist`, `bun install`,
+`cleanUrls`). Set the build-time env `VITE_SERVER_URL` to the **`wss://` Render
+URL**. Multi-page build: `/`, `/lobby`, `/game`, `/practice` and
+`/controller.html?token=…` are all directly reachable — no SPA rewrites.
 
-See `ARCHITECTURE.md §8` for Render Free-tier behavior and the optional UptimeRobot keep-warm.
+**Backend → Render** — one Bun Web Service: runtime Docker, Dockerfile
+`server/Dockerfile`, **build context = repo root** (the Dockerfile needs the root
+`package.json`, `bun.lock` and the workspace manifests), health check `/health`.
+`server/render.yaml` describes the service and its env; the defaults equal
+`server/src/config.ts`. Render injects `PORT` — don't set it. You must set
+`ALLOWED_ORIGINS` and `CONTROLLER_ORIGIN` to your Vercel URL(s) after the
+frontend exists, then redeploy.
+
+**Click-by-click instructions, the two-way env wiring (frontend URL ↔ backend
+origin), local image builds and the pre-launch checklist: [`docs/DEPLOY.md`](./docs/DEPLOY.md).**
+
+Render Free realities (cold start ~1 min after ~15 min idle, 750 h/month,
+ephemeral disk, single instance, may restart anytime — all rooms/sessions are
+in memory) and the optional UptimeRobot keep-warm: `ARCHITECTURE.md §8`.
 
 ## Status
 

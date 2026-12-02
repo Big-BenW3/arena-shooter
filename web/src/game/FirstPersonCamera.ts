@@ -7,6 +7,10 @@
  */
 import * as THREE from 'three';
 
+/** Reused by `apply` (frame-rate allocation-free). */
+const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _quat = new THREE.Quaternion();
+
 export class FirstPersonCamera {
   readonly camera: THREE.PerspectiveCamera;
   /** Second camera for the view model: layer 1 only, tighter FOV. */
@@ -34,12 +38,15 @@ export class FirstPersonCamera {
     }
   }
 
-  /** Point the camera from yaw/pitch/position and keep the view camera in sync. */
+  /** Point the camera from yaw/pitch/position and keep the view camera in sync.
+   *  Scratch objects are module-level: `apply` runs every frame, so it must not
+   *  allocate (perf — see the frame loop in game/main.ts). */
   apply() {
     this.camera.position.copy(this.position);
-    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
-    this.camera.quaternion.copy(q);
+    _euler.set(this.pitch, this.yaw, 0, 'YXZ');
+    _quat.setFromEuler(_euler);
+    this.camera.quaternion.copy(_quat);
     this.viewCamera.position.copy(this.position);
-    this.viewCamera.quaternion.copy(q);
+    this.viewCamera.quaternion.copy(_quat);
   }
 }

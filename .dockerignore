@@ -1,0 +1,34 @@
+# Build context for server/Dockerfile (build context = repo root on Render).
+# The Dockerfile COPYs explicit paths only, so everything else here is excluded
+# to keep the context upload to Render small and the build fast.
+#
+# Note: nothing here changes the image contents — `bun install` runs inside the
+# image, and the server image never contains the frontend (web/ deploys to
+# Vercel).
+
+# Dependencies and build outputs (rebuilt inside the image)
+node_modules
+**/node_modules
+dist
+**/dist
+
+# Frontend (Vercel target, not part of the server image)
+web
+
+# VCS / CI / docs (irrelevant to the image)
+.git
+.github
+docs
+*.md
+
+# Local env files (secrets must never enter an image layer)
+.env
+.env.local
+.env.*.local
+
+# Misc
+*.log
+.DS_Store
+coverage
+.vercel
+*.tsbuildinfo

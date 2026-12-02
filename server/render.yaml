@@ -1,5 +1,10 @@
 # Render blueprint — one persistent Bun Web Service.
 # Docs: https://render.com/docs/blueprint-spec
+#
+# Deploy: New -> Blueprint -> pick this repo, or New -> Web Service with
+# Runtime = Docker, Dockerfile Path = server/Dockerfile, Docker Build Context
+# Directory = repo root (the build context MUST be the root: the Dockerfile
+# needs root package.json, bun.lock and the workspace manifests).
 services:
   - type: web
     name: arena-shooter-server
@@ -14,8 +19,14 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # NOTE: PORT is intentionally NOT set here — Render injects $PORT into the
+      # container at runtime and the server binds it (server/src/index.ts).
+      # ALLOWED_ORIGINS and CONTROLLER_ORIGIN are `sync: false` (no value baked
+      # in): set their values in the Render dashboard after the frontend deploys.
       - key: ALLOWED_ORIGINS
         # Set this to your Vercel URL(s) after the frontend is deployed.
+        # Comma-separated, no trailing slash, e.g.
+        # https://<project>.vercel.app,https://<project>-git-main-yourname.vercel.app
         sync: false
       - key: TICK_RATE
         value: "30"
@@ -42,3 +53,6 @@ services:
 # NOTE (Free tier): spins down after ~15 min idle (~1 min cold start),
 # 750 instance-hours/month, ephemeral disk, single instance, may restart
 # anytime. Incoming WS messages count as activity. See ARCHITECTURE §8.
+# Everything (rooms, pairing + resume tokens, match state) lives in process
+# memory — nothing is written to disk, so a restart loses all live sessions
+# and the clients must reconnect (they show sessionEnded / rejoin).

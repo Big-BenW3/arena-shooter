@@ -14,6 +14,20 @@
  *   - dead players cannot move, fire, or be hit;
  *   - identical inputs give bit-identical results.
  *
+ * PHASE-B geometry (ramps as stacked AABB steps, one building with a walkable
+ * roof + roof stairs, see arena.ts):
+ *   - every step rise is walkable (<= STEP_HEIGHT, < the sprint tick cover);
+ *   - walking up each ramp/step-staircase stands exactly on its top face, with
+ *     no jitter, no sinking and no fall-through — also under 5-tick catch-up
+ *     bursts;
+ *   - standing on every ramp step holds its exact height for 30 ticks;
+ *   - sprinting diagonally into the building walls never tunnels (200 ticks);
+ *   - walking through a doorway is never wedged, even holding 1 s into the frame;
+ *   - the roof is standable and falling off it lands on the floor;
+ *   - crate-top -> ramp -> floor and crate-top -> platform never sink;
+ *   - no spawn point sits inside any collider;
+ *   - walls, the roof, the doorway frames and a ramp step all stop shots.
+ *
  * Also carries the Phase-C headroom benchmark (16 players x 2000 ticks).
  */
 import { describe, test, expect } from 'bun:test';
@@ -23,9 +37,21 @@ import { Player } from '../rooms/Player';
 import { dirFromYawPitch, raycast } from './combat';
 import { fullAmmo, WEAPONS, WEAPON_ORDER } from './weapons';
 import {
+  ARENA_BOXES,
   EYE_HEIGHT,
+  groundHeightAt,
   moveAndCollide,
   PLAYER_RADIUS,
+  RAMP1_STEPS,
+  RAMP2_STEPS,
+  resolveHorizontal,
+  ROOF,
+  ROOF_MAX_Y,
+  SPAWNS,
+  STAIR_RISE,
+  STAIR_STEPS,
+  STEP_HEIGHT,
+  supportHeightAt,
   SUBSTEP_LIMIT,
 } from './arena';
 
@@ -86,6 +112,29 @@ function hold(
 
 /** Yaw that makes "forward" point along +x (used to run at a wall/crate). */
 const FACE_PLUS_X = -Math.PI / 2;
+
+/**
+ * A standing or moving player must NEVER end a tick EMBEDDED in a collider:
+ * the world push-out, applied to a COPY of the position, must not move it more
+ * than a hair. Resting exactly flush against a face (distance == radius) is
+ * legal and tiny float noise there is not a bug — only a real penetration is.
+ * This is the "nothing passes through buildings, ramps or anything" invariant.
+ */
+function insideAnySolid(pos: { x: number; y: number; z: number }): boolean {
+  const copy = { x: pos.x, y: pos.y, z: pos.z };
+  resolveHorizontal(copy);
+  return Math.hypot(copy.x - pos.x, copy.z - pos.z) > 1e-6;
+}
+
+/** The simulation's ground probe (a box far above the feet is not a support). */
+const ground = (pos: { x: number; y: number; z: number }): number =>
+  supportHeightAt({ x: pos.x, y: pos.y, z: pos.z });
+
+/** Feed one input and run `n` fixed ticks (a "catch-up burst": input persists). */
+function holdRun(room: Room, p: Player, n: number, patch: Parameters<typeof hold>[1]): void {
+  hold(p, patch);
+  for (let i = 0; i < n; i++) room.sim.step(DT);
+}
 
 /* ------------------------------ wall sliding ----------------------------- */
 
@@ -833,6 +882,594 @@ describe('determinism', () => {
   });
 });
 
+/* ---------------------- Phase-B: stepped ground (ramps) ------------------ */
+
+const RAMP1_FLOOR_Z = -15; // just south of ramp 1's bottom step
+const RAMP1_TOP = 2; // == crate A's top
+const RAMP2_FLOOR_Z = -8; // just south of ramp 2's bottom step
+const STAIR_FLOOR_Z = -5; // just south of the roof stairs' bottom step
+const ROOF_TOP = ROOF_MAX_Y; // 4.3
+const BUILDING_TOP = 4; // wall height
+
+/** Yaw that makes "forward" point along +z (used to climb the ramps). */
+const FACE_PLUS_Z = Math.PI;
+
+describe('ramps are exactly walkable (stacked AABB steps)', () => {
+  const staircases = [
+    ['ramp 1', RAMP1_STEPS, RAMP1_TOP],
+    ['ramp 2', RAMP2_STEPS, PLATFORM_TOP],
+    ['roof stairs', STAIR_STEPS, ROOF_TOP],
+  ] as const;
+
+  test('every step rise is at most STEP_HEIGHT and below the sprint tick cover', () => {
+    for (const [, steps] of staircases) {
+      // Climb order = increasing z for every staircase (the stacks differ in
+      // array order, so sort rather than trusting the index).
+      const climbed = [...steps].sort((a, b) => a.min.z - b.min.z);
+      // The step nearest the floor must be climbable…
+      expect(climbed[0]!.max.y).toBeLessThanOrEqual(STEP_HEIGHT + 1e-9);
+      // …and so must every consecutive rise.
+      for (let i = 1; i < climbed.length; i++) {
+        const rise = climbed[i]!.max.y - climbed[i - 1]!.max.y;
+        expect(rise).toBeGreaterThan(0);
+        expect(rise).toBeLessThanOrEqual(STEP_HEIGHT + 1e-9);
+      }
+      // Each step is at least as deep as one sprint tick covers (0.32 u), so a
+      // step can never be skipped over mid-burst.
+      for (const s of steps) expect(s.max.z - s.min.z).toBeGreaterThanOrEqual(SPRINT * DT);
+    }
+    // The labeled invariants from the brief: 0.25 rise < the 0.32 u/tick climb.
+    const ramp1Climbed = [...RAMP1_STEPS].sort((a, b) => a.min.z - b.min.z);
+    expect(ramp1Climbed[1]!.max.y - ramp1Climbed[0]!.max.y).toBe(0.25);
+    expect(0.25).toBeLessThan(SPRINT * DT); // 0.32
+    expect(STAIR_RISE).toBeLessThan(0.25);
+    // Above STEP_HEIGHT the platform/crates still need a jump.
+    expect(STEP_HEIGHT).toBeLessThan(PLATFORM_TOP);
+    expect(STEP_HEIGHT).toBeLessThan(CRATE_TOP);
+  });
+
+  test('each staircase tops out exactly on its target surface', () => {
+    expect(RAMP1_STEPS[RAMP1_STEPS.length - 1]!.max.y).toBe(CRATE_TOP); // crate A
+    expect(RAMP2_STEPS[RAMP2_STEPS.length - 1]!.max.y).toBe(PLATFORM_TOP);
+    expect(STAIR_STEPS[0]!.max.y).toBe(ROOF_TOP);
+    // …and they are flush against the body they serve:
+    // ramp 1's last step ends where crate A's -z face starts (z = -6).
+    expect(RAMP1_STEPS[RAMP1_STEPS.length - 1]!.max.z).toBe(-6);
+    // ramp 2's last step ends where the platform's -z face starts (z = -3).
+    expect(RAMP2_STEPS[RAMP2_STEPS.length - 1]!.max.z).toBe(-3);
+    // the stairs' first step ends where the roof's south face starts (z = 4).
+    expect(STAIR_STEPS[0]!.max.z).toBe(4);
+    // …and the stairs stay clear of the south doorway and the (-15,0,0) spawn.
+    const doorGap: [number, number] = [-13, -11];
+    for (const s of STAIR_STEPS) {
+      const overlapsDoor = Math.min(s.max.x, doorGap[1]) - Math.max(s.min.x, doorGap[0]) > 1e-9;
+      expect(overlapsDoor).toBe(false);
+      expect(s.max.x).toBeLessThanOrEqual(-15.5); // spawn (-15,0,0) stays clear
+    }
+  });
+
+  test('walking up ramp 1 stands on its top step, flush with crate A, no jitter', () => {
+    const room = makeRoom();
+    const p = add(room, 'ramp1');
+    put(p, -5, 0, RAMP1_FLOOR_Z); // directly below the ramp's centre line
+    p.auth.yaw = FACE_PLUS_Z; // forward = +z: straight up the ramp
+
+    let minY = Infinity;
+    for (let i = 0; i < 30; i++) {
+      hold(p, { move: { x: 0, y: 1 }, sprint: true });
+      step(room, 1);
+      // Exactly on the support at every tick: never sinks, never floats.
+      expect(p.auth.pos.y).toBe(ground(p.auth.pos));
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+      minY = Math.min(minY, p.auth.pos.y);
+    }
+
+    // Climbed the whole stack and is standing on the top step (== crate A top).
+    expect(p.auth.pos.y).toBe(RAMP1_TOP);
+    expect(p.auth.pos.z).toBeGreaterThan(-7);
+    expect(p.onGround).toBe(true);
+    expect(minY).toBeGreaterThanOrEqual(0); // never fell through the floor
+
+    // Stays there: no jitter, no creep.
+    hold(p, { move: { x: 0, y: 0 }, sprint: false });
+    for (let i = 0; i < 30; i++) {
+      step(room, 1);
+      expect(p.auth.pos.y).toBe(RAMP1_TOP);
+      expect(p.onGround).toBe(true);
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+    }
+
+    // …and steps off the ramp straight onto crate A's top (same height).
+    const before = { ...p.auth.pos };
+    for (let i = 0; i < 10; i++) {
+      hold(p, { move: { x: 0, y: 1 } });
+      step(room, 1);
+    }
+    expect(p.auth.pos.z).toBeGreaterThan(before.z);
+    expect(p.auth.pos.y).toBe(CRATE_TOP);
+    expect(insideAnySolid(p.auth.pos)).toBe(false);
+  });
+
+  test('approaching ramp 1 from -x steps onto its bottom step', () => {
+    const room = makeRoom();
+    const p = add(room, 'ramp1Approach');
+    put(p, -8, 0, -13.5); // level with the ramp, west of it
+    p.auth.yaw = FACE_PLUS_X; // forward = +x
+
+    // 12 ticks x ~0.2 u (3-tick accel ramp): the circle is now over the step.
+    holdRun(room, p, 12, { move: { x: 0, y: 1 } });
+    expect(p.auth.pos.y).toBe(0.25); // stepped up, not blocked
+    expect(p.onGround).toBe(true);
+
+    // Keep walking: crosses the 2-wide ramp and drops back to the floor.
+    holdRun(room, p, 20, { move: { x: 0, y: 1 } });
+    expect(p.auth.pos.x).toBeGreaterThan(-3.9);
+    expect(p.auth.pos.y).toBe(0);
+    expect(p.onGround).toBe(true);
+    expect(insideAnySolid(p.auth.pos)).toBe(false);
+  });
+
+  test('walking up ramp 2 stands exactly on the platform (0.5)', () => {
+    const room = makeRoom();
+    const p = add(room, 'ramp2');
+    put(p, 0, 0, RAMP2_FLOOR_Z);
+    p.auth.yaw = FACE_PLUS_Z;
+
+    for (let i = 0; i < 40; i++) {
+      hold(p, { move: { x: 0, y: 1 } });
+      step(room, 1);
+      expect(p.auth.pos.y).toBe(ground(p.auth.pos));
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+      if (i >= 34) expect(p.auth.pos.y).toBe(PLATFORM_TOP);
+    }
+    expect(p.onGround).toBe(true);
+    expect(Math.abs(p.auth.pos.x)).toBeLessThan(0.01); // stayed centred
+    expect(p.auth.pos.z).toBeGreaterThan(-3); // on the platform, not on the ramp
+  });
+
+  test('a 5-tick catch-up burst climbs the ramp with no sink and no fall-through', () => {
+    const room = makeRoom();
+    const p = add(room, 'burst');
+    put(p, -5, 0, RAMP1_FLOOR_Z);
+    p.auth.yaw = FACE_PLUS_Z;
+    hold(p, { move: { x: 0, y: 1 }, sprint: true }); // held once, 5 ticks at a time
+
+    let lastZ = p.auth.pos.z;
+    for (let burst = 0; burst < 8; burst++) {
+      step(room, 5); // ~167 ms of catch-up in one go
+      // After every burst the body is still exactly on the support: no step was
+      // skipped, nothing sank, nothing tunneled.
+      expect(p.auth.pos.y).toBe(ground(p.auth.pos));
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+      expect(p.auth.pos.z).toBeGreaterThan(lastZ); // still making progress
+      lastZ = p.auth.pos.z;
+    }
+    // 8 bursts = 40 ticks x 0.32 u = 12.8 u: the top step and crate A are behind.
+    expect(p.auth.pos.y).toBe(RAMP1_TOP);
+    expect(p.onGround).toBe(true);
+  });
+
+  test('standing on every ramp step holds its exact height for 30 ticks', () => {
+    // 0.4 radius + 0.25 support inset = 0.65 of reach: a 1.0- / 0.75-deep step
+    // must be stood on far enough in that the taller neighbour is out of reach,
+    // otherwise the ground probe (correctly) lifts the body onto that neighbour.
+    for (const [steps, inset] of [[RAMP1_STEPS, 0.2], [RAMP2_STEPS, 0.05]] as const) {
+      for (const s of steps) {
+        const room = makeRoom();
+        const p = add(room, 'stepStand');
+        put(p, (s.min.x + s.max.x) / 2, s.max.y, s.min.z + inset);
+        for (let i = 0; i < 30; i++) {
+          step(room, 1);
+          expect(p.auth.pos.y).toBe(s.max.y); // no jitter, no sink, no float
+          expect(p.onGround).toBe(true);
+        }
+        expect(insideAnySolid(p.auth.pos)).toBe(false);
+      }
+    }
+  });
+
+  test('standing on a roof stair step never sinks or floats', () => {
+    // The stairs are only 0.5 deep, so the neighbour step is always within reach
+    // and the body is lifted onto it: the guarantee is that it rests on a REAL
+    // surface at least as high as the step it stood on, with no jitter.
+    for (const s of STAIR_STEPS) {
+      const room = makeRoom();
+      const p = add(room, 'stairStand');
+      put(p, (s.min.x + s.max.x) / 2, s.max.y, (s.min.z + s.max.z) / 2);
+      let first = -1;
+      for (let i = 0; i < 30; i++) {
+        step(room, 1);
+        if (first < 0) first = p.auth.pos.y;
+        expect(p.auth.pos.y).toBeGreaterThanOrEqual(s.max.y - 1e-9); // never sinks
+        expect(p.onGround).toBe(true);
+        expect(insideAnySolid(p.auth.pos)).toBe(false);
+      }
+      expect(p.auth.pos.y).toBe(first); // settled on tick 1, no jitter afterwards
+    }
+  });
+});
+
+/* ------------------- Phase-B: building, roof and stairs -------------------- */
+
+const BUILD_SOUTH_DOOR_X = -12; // centred in the south doorway gap x[-13,-11]
+
+describe('building: walls, doorway, roof, stairs', () => {
+  test('the doorway gaps are wider than the body and free of geometry', () => {
+    /** How many colliders occupy a volume (a doorway must have none). */
+    const solidsIn = (x0: number, x1: number, z0: number, z1: number): number => {
+      let n = 0;
+      for (const bx of ARENA_BOXES) {
+        const overlapX = Math.min(bx.max.x, x1) - Math.max(bx.min.x, x0) > 1e-9;
+        const overlapZ = Math.min(bx.max.z, z1) - Math.max(bx.min.z, z0) > 1e-9;
+        const overlapY = Math.min(bx.max.y, BUILDING_TOP) - Math.max(bx.min.y, 0) > 1e-9;
+        if (overlapX && overlapZ && overlapY) n++;
+      }
+      return n;
+    };
+
+    const gaps: Array<{ x0: number; x1: number; z0: number; z1: number; width: number }> = [
+      { x0: -13, x1: -11, z0: 4, z1: 5, width: 2 }, // south doorway (runs along x)
+      { x0: -13, x1: -11, z0: 7, z1: 8, width: 2 }, // divider doorway (along x)
+      { x0: -18, x1: -17, z0: 8, z1: 10, width: 2 }, // west doorway (runs along z)
+    ];
+    for (const g of gaps) {
+      expect(g.width).toBeGreaterThanOrEqual(1.2); // > the 0.8 capsule diameter
+      expect(solidsIn(g.x0, g.x1, g.z0, g.z1)).toBe(0); // nothing to wedge on
+    }
+  });
+
+  test('walking through the south doorway is never wedged', () => {
+    const room = makeRoom();
+    const p = add(room, 'doorWalker');
+    put(p, BUILD_SOUTH_DOOR_X, 0, 2); // outside the building, level with the door
+    p.auth.yaw = FACE_PLUS_Z; // straight at the doorway
+
+    let entered = false;
+    for (let i = 0; i < 40; i++) {
+      hold(p, { move: { x: 0, y: 1 } });
+      step(room, 1);
+      expect(insideAnySolid(p.auth.pos)).toBe(false); // never wedged inside the frame
+      if (p.auth.pos.z > 5) entered = true;
+    }
+    expect(entered).toBe(true); // and it did get in
+    expect(p.auth.pos.z).toBeGreaterThan(8); // all the way through the divider
+    expect(p.auth.pos.y).toBe(0);
+  });
+
+  test('holding forward into the divider frame for 1 s never wedges the body', () => {
+    const room = makeRoom();
+    const p = add(room, 'frameGrinder');
+    put(p, -14.5, 0, 6); // in the south room, level with the divider's west half
+    p.auth.yaw = 0; // forward = -z: into the divider, drifting -x into the frame
+    hold(p, { move: { x: -1, y: 1 } }); // both into the frame and along it
+
+    let travelled = 0;
+    let last = { ...p.auth.pos };
+    for (let i = 0; i < 60; i++) {
+      step(room, 1);
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+      expect(p.onGround).toBe(true);
+      travelled += Math.abs(p.auth.pos.x - last.x) + Math.abs(p.auth.pos.z - last.z);
+      last = { ...p.auth.pos };
+    }
+    // It slid along the frame instead of freezing inside it (or teetering).
+    expect(travelled).toBeGreaterThan(1);
+    // It never ended up inside the north room through solid geometry: it is
+    // pinned in the south room's west corner instead.
+    expect(p.auth.pos.z).toBeLessThan(7);
+    expect(p.auth.pos.z).toBeGreaterThan(5);
+  });
+
+  test('walking up the roof stairs stands on the roof at 4.3', () => {
+    const room = makeRoom();
+    const p = add(room, 'roofClimber');
+    put(p, -17.5, 0, STAIR_FLOOR_Z);
+    p.auth.yaw = FACE_PLUS_Z;
+
+    for (let i = 0; i < 45; i++) {
+      hold(p, { move: { x: 0, y: 1 }, sprint: true });
+      step(room, 1);
+      expect(p.auth.pos.y).toBe(ground(p.auth.pos));
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+    }
+    expect(p.auth.pos.y).toBe(ROOF_TOP); // standing on the roof
+    expect(p.auth.pos.z).toBeGreaterThan(4); // over the roof slab, not on a step
+    expect(p.onGround).toBe(true);
+
+    // No jitter up there.
+    hold(p, { move: { x: 0, y: 0 }, sprint: false });
+    for (let i = 0; i < 30; i++) {
+      step(room, 1);
+      expect(p.auth.pos.y).toBe(ROOF_TOP);
+      expect(p.onGround).toBe(true);
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+    }
+  });
+
+  test('the roof is the walkable surface its AABB says it is', () => {
+    expect(ROOF.min.y).toBe(BUILDING_TOP);
+    expect(ROOF.max.y).toBe(ROOF_TOP);
+    expect(ROOF.max.z - ROOF.min.z).toBe(8); // 12 - 4: spans the whole footprint
+    // A capsule anywhere on the roof is supported at exactly the roof top.
+    for (const [x, z] of [
+      [-17.5, 11.5],
+      [-9.5, 4.5],
+      [-13.5, 8],
+      [-18 + 0.001, 12 - 0.001],
+    ] as Array<[number, number]>) {
+      expect(supportHeightAt({ x, y: ROOF_TOP, z })).toBe(ROOF_TOP);
+    }
+    // Just outside the footprint it is not.
+    expect(supportHeightAt({ x: -8.5, y: ROOF_TOP, z: 8 })).toBe(0);
+    // And the roof does NOT lift a player standing on the room's floor below it
+    // (the raw probe would, which is why the simulation snaps with this one).
+    expect(supportHeightAt({ x: -13, y: 0, z: 6 })).toBe(0);
+    expect(groundHeightAt({ x: -13, y: 0, z: 6 })).toBe(ROOF_TOP);
+  });
+
+  test('stepping off the roof lands on the floor, never inside the building', () => {
+    const room = makeRoom();
+    const p = add(room, 'roofLeaver');
+    put(p, -11.5, ROOF_TOP, 10); // on the roof, near its north edge
+    p.auth.yaw = FACE_PLUS_Z; // walk off the +z edge
+
+    let fell = false;
+    for (let i = 0; i < 60; i++) {
+      hold(p, { move: { x: 0, y: 1 } });
+      step(room, 1);
+      if (p.auth.pos.y < ROOF_TOP - 1e-9) fell = true;
+      expect(p.auth.pos.y).toBeGreaterThanOrEqual(0);
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+    }
+    expect(fell).toBe(true);
+    expect(p.auth.pos.y).toBe(0); // landed on the floor
+    expect(p.onGround).toBe(true);
+    expect(p.auth.pos.z).toBeGreaterThan(12); // clear of the footprint
+  });
+
+  test('sprinting diagonally into the building wall never tunnels (200 ticks)', () => {
+    const room = makeRoom();
+    const p = add(room, 'builder');
+    put(p, -6, 0, 10); // east of the building, level with its north room
+    // wish = (-x, -z): into the east wall, sliding along it toward the corner.
+    p.auth.yaw = 0;
+    hold(p, { move: { x: -1, y: 1 }, sprint: true });
+
+    for (let i = 0; i < 200; i++) {
+      step(room, 1);
+      // Never embedded in the wall…
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+      // …and never through it: a body could only reach the building's interior
+      // (x < -10 while inside the wall's z span) by tunneling the wall.
+      const insideBuilding = p.auth.pos.x < -10 && p.auth.pos.z > 4 && p.auth.pos.z < 12;
+      expect(insideBuilding).toBe(false);
+    }
+    // It came to rest against the wall (or slid off its end), contained.
+    expect(p.auth.pos.x).toBeLessThanOrEqual(-9 + PLAYER_RADIUS + 0.02); // -8.58
+  });
+
+  test('200 sprint ticks into the south wall stop short of it', () => {
+    const room = makeRoom();
+    const p = add(room, 'southRunner');
+    put(p, -15.5, 0, 1); // south of the building, away from the doorway
+    p.auth.yaw = FACE_PLUS_Z; // straight at the south wall
+    hold(p, { move: { x: 0, y: 1 }, sprint: true });
+
+    for (let i = 0; i < 200; i++) {
+      step(room, 1);
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+      expect(p.auth.pos.z).toBeLessThanOrEqual(4 - PLAYER_RADIUS + 1e-6); // 3.6
+    }
+    expect(p.auth.pos.z).toBeCloseTo(3.6, 6);
+  });
+});
+
+/* ------------------- Phase-B: moving between the supports ----------------- */
+
+describe('stepping between supports never sinks', () => {
+  test('crate A top -> ramp 1 -> floor', () => {
+    const room = makeRoom();
+    const p = add(room, 'crateToFloor');
+    put(p, -4, CRATE_TOP, -4); // on crate A's top
+    p.auth.yaw = 0; // forward = -z: off the crate and down ramp 1
+    hold(p, { move: { x: 0, y: 1 }, sprint: true });
+
+    let minY = Infinity;
+    for (let i = 0; i < 50; i++) {
+      step(room, 1);
+      // Sinking is impossible; while stepping down a step the body may spend a
+      // tick falling the one rise it just left behind, but never more.
+      expect(p.auth.pos.y).toBeGreaterThanOrEqual(ground(p.auth.pos) - 1e-9);
+      expect(p.auth.pos.y).toBeLessThanOrEqual(ground(p.auth.pos) + STEP_HEIGHT + 1e-9);
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+      minY = Math.min(minY, p.auth.pos.y);
+    }
+    expect(p.auth.pos.y).toBe(0); // landed on the floor, not inside a step
+    expect(p.onGround).toBe(true);
+    expect(minY).toBeGreaterThanOrEqual(0);
+    expect(p.auth.pos.z).toBeLessThan(-8); // walked down the ramp, not back
+  });
+
+  test('crate B top -> platform lands exactly on 0.5', () => {
+    const room = makeRoom();
+    const p = add(room, 'crateToPlatform');
+    put(p, 4, CRATE_TOP, 2); // on crate B's top, level with the platform
+    p.auth.yaw = Math.PI / 2; // forward = -x: off the crate onto the platform
+
+    for (let i = 0; i < 30; i++) {
+      hold(p, { move: { x: 0, y: 1 } });
+      step(room, 1);
+      // Never below the platform while standing over it (no sink).
+      expect(p.auth.pos.y).toBeGreaterThanOrEqual(PLATFORM_TOP - 1e-9);
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+    }
+    expect(p.auth.pos.y).toBe(PLATFORM_TOP); // exactly the platform
+    expect(p.onGround).toBe(true);
+    expect(Math.abs(p.auth.pos.x)).toBeLessThan(2.5); // walked out onto it
+  });
+
+  test('spawn points never sit inside any collider', () => {
+    for (const s of SPAWNS) {
+      const pos = { x: s.pos.x, y: s.pos.y, z: s.pos.z };
+      expect(insideAnySolid(pos)).toBe(false); // not embedded in anything
+      expect(ground(pos)).toBe(0);
+    }
+  });
+
+  test('a player standing at a spawn never drifts into geometry', () => {
+    for (const s of SPAWNS) {
+      const room = makeRoom();
+      const p = add(room, 'spawner');
+      p.respawn(SPAWNS.indexOf(s));
+      expect(p.auth.pos.x).toBe(s.pos.x);
+      step(room, 10);
+      expect(insideAnySolid(p.auth.pos)).toBe(false);
+      expect(p.auth.pos.y).toBe(0);
+    }
+  });
+});
+
+/* ------------------------ Phase-B: hitscan vs geometry --------------------- */
+
+describe('hitscan rejects the new geometry', () => {
+  test('the building east wall stops a shot with nothing behind it', () => {
+    const hit = raycast(
+      { x: -4, y: EYE_HEIGHT, z: 8 },
+      { x: -1, y: 0, z: 0 },
+      100,
+      'nobody',
+      makeRoom(),
+    )!;
+    expect(hit.playerId).toBeUndefined();
+    expect(hit.t).toBeCloseTo(5, 6); // -4 -> the east wall's outer face (x=-9)
+  });
+
+  test('a shot down the south doorway passes both gaps and stops at the far wall', () => {
+    const hit = raycast(
+      { x: BUILD_SOUTH_DOOR_X, y: EYE_HEIGHT, z: 2 },
+      { x: 0, y: 0, z: 1 },
+      100,
+      'nobody',
+      makeRoom(),
+    )!;
+    expect(hit.playerId).toBeUndefined();
+    // Reached the north wall (its z=11 inner face): neither the south frame nor
+    // the divider ate the shot, which only happens if both gaps are truly open.
+    expect(hit.t).toBeCloseTo(9, 6);
+  });
+
+  test('a shot at the west door frame is rejected at the wall face', () => {
+    const hit = raycast(
+      { x: -13, y: EYE_HEIGHT, z: 6 },
+      { x: -1, y: 0, z: 0 },
+      100,
+      'nobody',
+      makeRoom(),
+    )!;
+    expect(hit.playerId).toBeUndefined();
+    expect(hit.t).toBeCloseTo(4, 6); // -13 -> the x=-17 inner face
+  });
+
+  test('the roof blocks a shot fired up from inside the building', () => {
+    const hit = raycast(
+      { x: -14, y: 1.6, z: 9 },
+      { x: 0, y: 1, z: 0 },
+      100,
+      'nobody',
+      makeRoom(),
+    )!;
+    expect(hit.playerId).toBeUndefined();
+    expect(hit.t).toBeCloseTo(4 - 1.6, 6); // the roof's underside (y=4)
+  });
+
+  test('a ramp step blocks a low shot, and a high shot clears it', () => {
+    const room = makeRoom();
+    // From the south end of ramp 1, fired up its length: the step whose top is
+    // 0.75 (z[-12,-11]) stops a shot at eye-of-0.5 height after 3 units.
+    const low = raycast(
+      { x: -5, y: 0.5, z: -15 },
+      { x: 0, y: 0, z: 1 },
+      100,
+      'nobody',
+      room,
+    )!;
+    expect(low.playerId).toBeUndefined();
+    expect(low.t).toBeCloseTo(2, 6); // stopped by the 0.5-high step at z=-13
+
+    // Not vacuous: above every ramp step top (2.0) and crate A (top 2.0) the same
+    // shot clears the whole arena and stops on the far perimeter wall, 34.5
+    // units away (it also passes straight over the building's walls).
+    const over = raycast(
+      { x: -5, y: 2.2, z: -15 },
+      { x: 0, y: 0, z: 1 },
+      100,
+      'nobody',
+      room,
+    )!;
+    expect(over.playerId).toBeUndefined();
+    expect(over.t).toBeCloseTo(34.5, 6); // z=-15 -> the +z wall's inner face 19.5
+  });
+
+  test('the roof stairs block a shot from the floor', () => {
+    const room = makeRoom();
+    // The top stair step (x[-19,-16], z[3.5,4], top 4.3) stops a shot fired at
+    // it from the courtyard side of the building.
+    const into = raycast(
+      { x: -13, y: EYE_HEIGHT, z: 3.75 },
+      { x: -1, y: 0, z: 0 },
+      100,
+      'nobody',
+      room,
+    )!;
+    expect(into.playerId).toBeUndefined();
+    expect(into.t).toBeCloseTo(2.5, 6); // x=-13 -> the top stair step's face at x=-15.5
+
+    // Not vacuous: the same shot fired the other way clears the whole courtyard
+    // and stops on crate B, 17 units further on.
+    const aside = raycast(
+      { x: -13, y: EYE_HEIGHT, z: 3.75 },
+      { x: 1, y: 0, z: 0 },
+      100,
+      'nobody',
+      room,
+    )!;
+    expect(aside.t).toBeCloseTo(15, 6); // x=-13 -> crate B's inner face (x=2)
+  });
+});
+
+/* ------------------- Phase-B: containment fuzz over the arena -------------- */
+
+describe('arena containment fuzz', () => {
+  test('200 ticks of random movement + jumps never puts a body inside geometry', () => {
+    const room = makeRoom();
+    const p = add(room, 'fuzzer');
+    // Deterministic LCG: same numbers every run, so the proof is repeatable.
+    let seed = 0x2f6e2b1;
+    const rnd = (): number => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x7fffffff;
+    };
+    put(p, -11.5, 0, 12); // on the roof of the building
+    let insideFrames = 0;
+    let belowFloor = 0;
+    for (let i = 0; i < 200; i++) {
+      p.input.move.x = rnd() * 2 - 1;
+      p.input.move.y = rnd() * 2 - 1;
+      p.input.held.sprint = rnd() < 0.5;
+      p.input.held.fire = false;
+      p.input.edges = rnd() < 0.1 ? ['jump'] : [];
+      step(room, 1);
+      if (insideAnySolid(p.auth.pos)) insideFrames++;
+      if (p.auth.pos.y < -1e-9) belowFloor++;
+      expect(p.auth.pos.y).toBeGreaterThanOrEqual(0);
+      expect(Number.isFinite(p.auth.pos.x)).toBe(true);
+      expect(Number.isFinite(p.auth.pos.z)).toBe(true);
+    }
+    expect(insideFrames).toBe(0); // not one tick embedded in any collider
+    expect(belowFloor).toBe(0);
+});
+});
+
 /* ------------------------------- benchmark ------------------------------- */
 
 describe('benchmark', () => {
@@ -886,3 +1523,4 @@ describe('benchmark', () => {
     expect(Number.isFinite(msPerTick)).toBe(true);
   });
 });
+

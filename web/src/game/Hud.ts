@@ -5,6 +5,11 @@
  * Readouts: crosshair (static, in HTML), health / ammo / weapon from the latest
  * ack, RTT + link quality (green <60ms, amber <150ms, red beyond), and the
  * countdown / results / session-ended overlays.
+ *
+ * Feedback: a hitmarker (own hit flag from the snapshot) and a damage vignette
+ * (health dropped between acks) plus a low-health pulse. Both are one-shot CSS
+ * animations retriggered per event; prefers-reduced-motion swaps the motion for
+ * a plain static flash (see game.html).
  */
 import type { ScoreEntry, SessionEndedReason, WeaponId } from '@arena/shared';
 
@@ -22,12 +27,29 @@ const WEAPON_LABEL: Record<WeaponId, string> = {
   boomer: 'Boomer',
 };
 
+/** Weapon accent colours — match the view-model silhouettes (ViewModel.ts). */
+const WEAPON_COLOR: Record<WeaponId, string> = {
+  pepper: '#ffd23f',
+  thumper: '#ff7a2f',
+  longshot: '#4aa3ff',
+  hailstorm: '#ff5a52',
+  boomer: '#5fbf5f',
+};
+
+/** Health at/below which the readout pulses. */
+const LOW_HEALTH = 30;
+
 const ENDED_REASON: Record<SessionEndedReason, string> = {
   serverRestart: 'The game server restarted — sessions cannot survive that. Start a new room.',
   roomClosed: 'This room was closed.',
   kicked: 'You were removed from the room.',
   idleTimeout: 'The session timed out from inactivity.',
 };
+
+/** Must match the animation durations in game.html. */
+const HITMARKER_MS = 240;
+const DAMAGE_MS = 460;
+const COUNTDOWN_POP_MS = 400;
 
 export interface Vitals {
   health: number;
@@ -52,8 +74,12 @@ export class Hud {
   private readonly endedTitleEl = $('ended-title');
   private readonly endedReasonEl = $('ended-reason');
   private readonly endedRetryBtn = $('ended-retry') as HTMLButtonElement;
+  private readonly hitmarkerEl = $('hitmarker');
+  private readonly vignetteEl = $('vignette');
 
   private lastVitals: Vitals | null = null;
+  private hitTimer: ReturnType<typeof setTimeout> | null = null;
+  private damageTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Latest authoritative ack values (null until the first ack). */
   get vitals(): Vitals | null {
@@ -62,10 +88,14 @@ export class Hud {
 
   setVitals(v: Vitals): void {
     this.lastVitals = v;
-    this.healthEl.textContent = String(Math.max(0, Math.round(v.health)));
-    this.healthEl.classList.toggle('low', v.health <= 30);
-    this.ammoEl.textContent = String(Math.max(0, Math.round(v.ammo)));
+    const health = Math.max(0, Math.round(v.health));
+    this.healthEl.textContent = String(health);
+    this.healthEl.classList.toggle('low', health <= LOW_HEALTH);
+    const ammo = Math.max(0, Math.round(v.ammo));
+    this.ammoEl.textContent = String(ammo);
+    this.ammoEl.classList.toggle('empty', ammo === 0);
     this.weaponEl.textContent = WEAPON_LABEL[v.weapon] ?? v.weapon;
+    this.weaponEl.style.setProperty('--wep', WEAPON_COLOR[v.weapon] ?? '#f4efe6');
   }
 
   /** Link readout. `null` = no sample yet (still connecting); `stale` = the
@@ -86,6 +116,23 @@ export class Hud {
     this.statusEl.textContent = text;
   }
 
+  /* -------------------------------- feedback ------------------------------- */
+
+  /** Your own shot connected (snapshot `flags.hit`). One-shot. */
+  hitmarker(): void {
+    if (this.hitTimer !== null) clearTimeout(this.hitTimer);
+    this.hitTimer = restart(this.hitmarkerEl, HITMARKER_MS);
+  }
+
+  /** You took `amount` damage (health dropped between acks). One-shot; a bigger
+   *  hit flashes harder. The low-health pulse itself lives in CSS on `.low`. */
+  damage(amount: number): void {
+    const k = Math.min(1, 0.3 + Math.max(0, amount) / 60);
+    this.vignetteEl.style.setProperty('--hurt', k.toFixed(2));
+    if (this.damageTimer !== null) clearTimeout(this.damageTimer);
+    this.damageTimer = restart(this.vignetteEl, DAMAGE_MS);
+  }
+
   /* ------------------------------- overlays ------------------------------- */
 
   showCountdown(n: number): void {
@@ -93,7 +140,10 @@ export class Hud {
       this.hideCountdown();
       return;
     }
-    this.cdNumEl.textContent = String(n);
+    if (this.cdNumEl.textContent !== String(n)) {
+      this.cdNumEl.textContent = String(n);
+      restart(this.cdNumEl, COUNTDOWN_POP_MS);
+    }
     this.countdownEl.hidden = false;
   }
 
@@ -150,6 +200,16 @@ export class Hud {
   onRetry(fn: () => void): void {
     this.endedRetryBtn.addEventListener('click', fn);
   }
+}
+
+/** Retrigger a one-shot CSS animation on `el`: drop the class, force a reflow so
+ *  the browser restarts the animation, then clear the class after `ms`. Returns
+ *  the timeout handle (callers clear it when a new event arrives). */
+function restart(el: HTMLElement, ms: number): ReturnType<typeof setTimeout> {
+  el.classList.remove('on');
+  void el.offsetWidth; // reflow: replay the animation from frame 0
+  el.classList.add('on');
+  return setTimeout(() => el.classList.remove('on'), ms);
 }
 
 function text(content: string, cls?: string): HTMLElement {

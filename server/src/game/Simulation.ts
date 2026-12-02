@@ -23,10 +23,10 @@ import { updateCombat } from './combat';
 import { buildSnapshot } from './snapshot';
 import { endMatch, KILL_LIMIT, MATCH_DURATION_MS } from './match';
 import {
-  groundHeightAt,
   moveAndCollide,
   PLAYER_RADIUS,
   resolveHorizontal,
+  supportHeightAt,
 } from './arena';
 import { MoveStateTable } from './moveState';
 import { CONTROLLER } from '@arena/shared';
@@ -214,7 +214,11 @@ export class Simulation {
     // --- vertical: gravity, then the jump overrides it (so the apex really is
     // JUMP_VELOCITY^2 / 2g), then snap onto the highest support under the
     // capsule so the player never sinks, floats or jitters ---
-    const ground = groundHeightAt(p.auth.pos);
+    // `supportHeightAt`, not `groundHeightAt`: under the building's roof the
+    // raw probe would lift a player standing on the room's floor up onto the
+    // roof. Only a box within STEP_HEIGHT of the feet is a support, which is
+    // also what makes the stacked-AABB ramps and stairs climbable.
+    const ground = supportHeightAt(p.auth.pos);
     p.velY -= GRAVITY * dt;
     if (jumping) p.velY = JUMP_VELOCITY;
     p.auth.pos.y += p.velY * dt;

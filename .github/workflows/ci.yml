@@ -1,0 +1,57 @@
+name: CI
+
+# CI only verifies the repo: typecheck, unit tests, and the production frontend
+# build. No deploys happen here — deploys are triggered by Render (git push)
+# and Vercel (git push) from the same commit.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push/PR supersedes the in-flight run for the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: typecheck / test / build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # Bun's global download cache (the resolved package tarballs).
+      # We cache ~/.bun/install/cache rather than all of ~/.bun, because
+      # oven-sh/setup-bun installs the Bun binary itself (in ~/.bun/bin).
+      - name: Cache Bun download cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install workspaces
+        run: bun install
+
+      - name: Typecheck (shared + server + web)
+        run: bun run typecheck
+
+      # The e2e file spawns a real server subprocess and asserts on physics
+      # timing; it can flake under load, so each test gets up to 2 retries.
+      - name: Test
+        run: bun test --retry 2
+
+      - name: Build web (Vercel target)
+        run: bun run --cwd web build

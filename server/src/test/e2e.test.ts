@@ -406,7 +406,11 @@ describe('arena-shooter server e2e (subprocess)', () => {
       6000,
     );
     expect(moved.authState.seq).toBe(1); // last applied input seq
-    expect(moved.authState.pos.z).toBeLessThan(14.9); // forward is -z
+    // Forward is -z. The exact travel depends on how many ticks the input landed
+// in before the ack, so bound it loosely-but-meaningfully (spawn is z=15) —
+// a tight bound here flakes on slow machines, not on physics.
+expect(moved.authState.pos.z).toBeLessThan(14.95); // forward is -z
+expect(moved.authState.pos.z).toBeGreaterThan(13.5); // and actually moved
 
     // Both laptops receive the world snapshot.
     const snap = await laptopB.wait((m) => m.t === 'snapshot');

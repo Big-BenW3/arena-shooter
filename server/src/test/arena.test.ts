@@ -32,16 +32,17 @@ describe('arena geometry', () => {
     expect(PLAYER_RADIUS).toBe(0.4);
     expect(PLAYER_HEIGHT).toBe(1.8);
     expect(EYE_HEIGHT).toBe(1.6);
-    // 4 walls + 2 crates + platform.
-    expect(ARENA_BOXES.length).toBe(7);
+    // 4 walls + 2 crates + platform, then the Phase-B additions (8 ramp-1
+    // steps + 4 ramp-2 steps + 8 building walls + roof + 20 roof stairs).
+    expect(ARENA_BOXES.length).toBe(48);
     const platform = ARENA_BOXES[6]!;
     expect(platform.min).toEqual({ x: -3, y: 0, z: -3 });
     expect(platform.max).toEqual({ x: 3, y: 0.5, z: 3 });
     const crateA = ARENA_BOXES[4]!;
     expect(crateA.min).toEqual({ x: -6, y: 0, z: -6 });
     expect(crateA.max).toEqual({ x: -2, y: 2, z: -2 });
-    // The floor slab is a raycast target only.
-    expect(ARENA_RAY_BOXES.length).toBe(8);
+    // The floor slab is a raycast target only (every solid + the floor).
+    expect(ARENA_RAY_BOXES.length).toBe(49);
   });
 
   test('spawns are the four corners facing the centre, round-robin', () => {
