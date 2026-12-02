@@ -23,12 +23,13 @@ git push -u origin main
 ## 1. Render — single-service (everything)
 
 1. https://dashboard.render.com → **New +** → **Blueprint** → pick the repo.
-   (Blueprint reads `server/render.yaml`; the Docker build context is already
+   (Blueprint reads `render.yaml` at the REPO ROOT — that location is required
+   for Render's Blueprint auto-detection; the Docker build context is already
    set to the repo root, which the workspace build needs.)
    - Manual alternative: **New +** → **Web Service**: Runtime **Docker**,
      Dockerfile Path `./server/Dockerfile`, Docker Build Context Directory
      `repo root`, Health Check Path `/health`, Plan **Free**.
-2. Env vars — **none are required**. The defaults in `server/render.yaml` equal
+2. Env vars — **none are required**. The defaults in `render.yaml` equal
    `server/src/config.ts`. Render injects `PORT` (do **not** set it).
    `ALLOWED_ORIGINS` stays empty: the origin gate accepts same-origin
    automatically (page + socket share this service's host). `NODE_ENV` is set

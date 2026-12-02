@@ -66,7 +66,8 @@ cd server && bun run build        # typecheck / bundle (runs directly under Bun)
 ## Deploy
 
 **Everything on Render — ONE service (recommended, and what you test on).**
-`server/render.yaml` is a blueprint: New → Blueprint → pick this repo (or New →
+`render.yaml` (repo root — Blueprint requires it there) is the blueprint: New →
+Blueprint → pick this repo (or New →
 Web Service, runtime Docker, Dockerfile `server/Dockerfile`, build context =
 **repo root**). The image builds the frontend inside itself and serves it on the
 same origin as the WebSocket, so laptop and phone share one `https://` URL — no
@@ -83,7 +84,7 @@ directly reachable — no SPA rewrites.
 **Backend → Render** — one Bun Web Service: runtime Docker, Dockerfile
 `server/Dockerfile`, **build context = repo root** (the Dockerfile needs the root
 `package.json`, `bun.lock` and the workspace manifests), health check `/health`.
-`server/render.yaml` describes the service and its env; the defaults equal
+`render.yaml` describes the service and its env; the defaults equal
 `server/src/config.ts`. Render injects `PORT` — don't set it.
 
 **Click-by-click instructions, the two-way env wiring (frontend URL ↔ backend
