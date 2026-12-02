@@ -6,7 +6,7 @@
  * (pairing + resume tokens) when that player is swept, so a stale token can
  * never outlive the binding it points at.
  */
-import { ROOM } from '@arena/shared';
+import { ROOM, type RoomMode } from '@arena/shared';
 import { makeRoomCode } from '../util/ids';
 import { Room } from './Room';
 
@@ -25,10 +25,10 @@ export class RoomManager {
     setInterval(() => this.sweep(), 30_000);
   }
 
-  create(): Room {
+  create(mode?: RoomMode): Room {
     let code = makeRoomCode(ROOM.CODE_LENGTH);
     while (this.rooms.has(code)) code = makeRoomCode(ROOM.CODE_LENGTH);
-    const room = new Room(code, this.maxPlayers, this);
+    const room = new Room(code, this.maxPlayers, mode ?? 'ffa', this);
     this.rooms.set(code, room);
     return room;
   }

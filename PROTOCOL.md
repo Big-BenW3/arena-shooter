@@ -4,13 +4,13 @@ Every WebSocket frame between a browser client and the Bun server is a single
 JSON object with a `t` discriminator. The shapes live in
 `packages/shared/src/protocol.ts` and are imported by both sides, so the
 contract cannot drift. Bump `PROTOCOL_VERSION` (`packages/shared/src/constants.ts`)
-on any breaking change. Version: **2** (resume handshake, results/rematch).
+on any breaking change. Version: **3** (resume handshake, results/rematch, room modes + entity kinds).
 
 ## Client → Server
 
 | `t` | From | Payload | Meaning |
 | --- | --- | --- | --- |
-| `createRoom` | laptop | `name: string` | Create a room; the sender becomes host. |
+| `createRoom` | laptop | `name: string`, `mode?: 'ffa'\|'duel'\|'practice'` | Create a room; the sender becomes host. `mode` omitted = `ffa`; `duel` = private 1v1 (2 players); `practice` = solo drills (targets + one bot, phone-paired like a match). |
 | `joinRoom` | laptop | `roomCode`, `name` | Join an existing room as a player. |
 | `hello` | controller | `role: 'controller'`, `token` | Phone attaches using a **pairing token** minted for a specific laptop/player. |
 | `requestPairing` | laptop | — | Ask for a fresh pairing token + QR URL. |

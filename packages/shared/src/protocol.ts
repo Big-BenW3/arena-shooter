@@ -15,6 +15,8 @@ import type { ConnStateValue } from './constants';
 export interface CreateRoomMsg {
   t: 'createRoom';
   name: string;
+  /** Room mode. Omitted = 'ffa'. 'duel' = private 1v1; 'practice' = solo drills. */
+  mode?: import('./rooms').RoomMode;
 }
 export interface JoinRoomMsg {
   t: 'joinRoom';

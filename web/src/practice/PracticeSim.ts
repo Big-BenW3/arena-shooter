@@ -79,6 +79,7 @@ class PracticeRoom {
       maxPlayers: this.maxPlayers,
       players: [...this.players.values()].map((p) => p.toStatus()),
       phase: this.phase,
+      mode: 'practice',
     };
   }
 

@@ -256,6 +256,24 @@ test('accepts createRoom with a 20-char name (upper bound inclusive)', () => {
   expectAccepted({ t: 'createRoom', name: NAME_20 });
 });
 
+/* ----------------------------- room modes (v3) ---------------------------- */
+
+test('accepts createRoom with each valid room mode', () => {
+  expectAccepted({ t: 'createRoom', name: 'Ana', mode: 'ffa' });
+  expectAccepted({ t: 'createRoom', name: 'Ana', mode: 'duel' });
+  expectAccepted({ t: 'createRoom', name: 'Ana', mode: 'practice' });
+});
+
+test('rejects createRoom with an unknown room mode', () => {
+  expect(validateClientMessage({ t: 'createRoom', name: 'Ana', mode: 'solo' })).toBeNull();
+  expect(validateClientMessage({ t: 'createRoom', name: 'Ana', mode: 1 })).toBeNull();
+  expect(validateClientMessage({ t: 'createRoom', name: 'Ana', mode: null })).toBeNull();
+});
+
+test('createRoom without a mode is accepted unchanged (defaults to ffa)', () => {
+  expectAcceptedAs({ t: 'createRoom', name: 'Ana' }, { t: 'createRoom', name: 'Ana' });
+});
+
 /* ------------------------------ joinRoom --------------------------------- */
 
 test('rejects joinRoom without roomCode', () => {

@@ -5,6 +5,11 @@
 
 export type Role = 'laptop' | 'controller';
 
+/** Room mode, chosen at creation. 'ffa' = the default free-for-all lobby,
+ *  'duel' = private 1v1 (2 players, code shared with the opponent),
+ *  'practice' = solo drills (server-side targets + one bot, phone-paired). */
+export type RoomMode = 'ffa' | 'duel' | 'practice';
+
 /** Readiness + connection status shown per player in the lobby. */
 export interface PlayerStatus {
   playerId: string;
@@ -27,6 +32,8 @@ export interface LobbyState {
   maxPlayers: number;
   players: PlayerStatus[];
   phase: import('./snapshot').MatchPhase;
+  /** How this room was created (drives lobby badges + start rules). */
+  mode: RoomMode;
 }
 
 /** Why a session ended — drives the reconnect/ended UI. */

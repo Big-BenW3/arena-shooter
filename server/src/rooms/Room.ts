@@ -3,7 +3,7 @@
  * simulation. In-memory only (MVP) — if the process restarts, the room is gone
  * and clients are told via `sessionEnded`.
  */
-import type { LobbyState, MatchPhase, SessionEndedReason } from '@arena/shared';
+import type { LobbyState, MatchPhase, RoomMode, SessionEndedReason } from '@arena/shared';
 import { Player } from './Player';
 import { Simulation } from '../game/Simulation';
 import { send } from '../ws/socket';
@@ -20,6 +20,8 @@ export class Room {
   readonly maxPlayers: number;
   hostId: string | null = null;
   phase: MatchPhase = 'lobby';
+  /** How the room was created ('ffa' | 'duel' | 'practice'). */
+  readonly mode: RoomMode;
   readonly players = new Map<string, Player>();
   readonly sim: Simulation;
   /** Timestamp when the room became empty, for TTL cleanup. */
@@ -27,9 +29,15 @@ export class Room {
   /** Round-robin spawn cursor (shared by initial placement + respawns). */
   spawnCursor = 0;
 
-  constructor(code: string, maxPlayers: number, private readonly manager?: RoomManager) {
+  constructor(
+    code: string,
+    maxPlayers: number,
+    mode: RoomMode = 'ffa',
+    private readonly manager?: RoomManager,
+  ) {
     this.code = code;
     this.maxPlayers = maxPlayers;
+    this.mode = mode;
     this.sim = new Simulation(this);
   }
 
@@ -123,6 +131,7 @@ export class Room {
       maxPlayers: this.maxPlayers,
       players: [...this.players.values()].map((p) => p.toStatus()),
       phase: this.phase,
+      mode: this.mode,
     };
   }
 

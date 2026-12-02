@@ -25,7 +25,12 @@
  */
 import type { ClientMessage } from './protocol';
 import type { InputState, OneShotAction } from './input';
+import type { RoomMode } from './rooms';
 import { ONE_SHOT } from './input';
+
+/** Valid room modes (mirrors `RoomMode` in './rooms'; kept as data so the
+ *  validator stays runtime-only). */
+const ROOM_MODES: readonly RoomMode[] = ['ffa', 'duel', 'practice'];
 
 /* -------------------------------- Limits --------------------------------- */
 /** Bounds are exported so tests and both runtimes can reference them. */
@@ -225,7 +230,15 @@ export function validateClientMessage(raw: unknown): ClientMessage | null {
       case 'createRoom': {
         const name = raw.name;
         if (!isStringBetween(name, LIMITS.NAME_MIN, LIMITS.NAME_MAX)) return null;
-        return finish({ t: 'createRoom', name });
+        // Optional room mode; omitted = 'ffa'. Must be a valid RoomMode when present.
+        let mode: RoomMode | undefined;
+        if (raw.mode !== undefined) {
+          if (typeof raw.mode !== 'string' || !ROOM_MODES.includes(raw.mode as RoomMode)) return null;
+          mode = raw.mode as RoomMode;
+        }
+        return mode === undefined
+          ? finish({ t: 'createRoom', name })
+          : finish({ t: 'createRoom', name, mode });
       }
 
       case 'joinRoom': {

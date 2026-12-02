@@ -16,6 +16,10 @@ export type CharacterId = 'pip' | 'chonk' | 'bolt' | 'biscuit';
 /** Identifies the equipped weapon (drives view model + remote weapon). */
 export type WeaponId = 'pepper' | 'thumper' | 'longshot' | 'hailstorm' | 'boomer';
 
+/** What a snapshot entity IS. 'player' is a paired opponent; 'target' is a
+ *  practice drill board; 'bot' is the practice sparring bot. */
+export type EntityKind = 'player' | 'target' | 'bot';
+
 /** Per-entity state as seen in a snapshot. Kept compact; extend as needed. */
 export interface EntityState {
   id: string;
@@ -25,6 +29,9 @@ export interface EntityState {
   yaw: number;
   weapon: WeaponId;
   health: number;
+  /** What this entity is. Optional so older clients keep working; servers
+   *  always set it (defaults to 'player'). */
+  kind?: EntityKind;
   /** Transient flags for VFX cues (muzzle flash, hit, respawn). */
   flags?: {
     firing?: boolean;
