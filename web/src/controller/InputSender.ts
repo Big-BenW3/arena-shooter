@@ -1,7 +1,15 @@
 /**
- * Builds and sends InputState at a fixed cadence. Coalesces look deltas and
- * one-shot edges accumulated since the last send so we never flood the socket
- * or build an unbounded backlog (ARCHITECTURE §4). Monotonic seq per send.
+ * Builds and sends InputState at a fixed cadence (fixed-rate, never faster than
+ * `RATES.INPUT_MAX`). Coalesces look deltas and one-shot edges accumulated
+ * since the last send so we never flood the socket or build an unbounded
+ * backlog (ARCHITECTURE §4).
+ *
+ * `seq` is created ONCE when this sender is constructed and is NEVER reset —
+ * not on `stop()`/`start()`, not after a reconnect. The server drops frames
+ * whose `seq` is <= the last one it applied, so restarting at 1 would make the
+ * whole next reconnect unusable (the player appears frozen while the phone
+ * looks dead). A reconnect must therefore keep counting upward, which it does
+ * because the counter lives outside the timer this class owns.
  */
 import { RATES } from '@arena/shared';
 import type { InputState } from '@arena/shared';
@@ -21,7 +29,10 @@ export class InputSender {
     private readonly buttons: Buttons,
   ) {}
 
+  /** Begin pumping input. Idempotent: a second `welcome` (resume after a drop)
+   *  must not stack a second timer on the first one. */
   start() {
+    if (this.timer) return;
     const interval = 1000 / RATES.INPUT_MAX;
     this.timer = setInterval(() => this.flush(), interval);
   }

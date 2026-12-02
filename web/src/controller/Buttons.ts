@@ -5,6 +5,11 @@
  */
 import type { OneShotAction, HeldButtons } from '@arena/shared';
 import type { PointerSample } from './pointer';
+import { clampCenter, type Rect } from './safeArea';
+
+/** Extra clearance beyond the inset, so no button edge kisses the notch, the
+ *  home indicator or a rounded corner. */
+const PAD = 10;
 
 interface Btn {
   id: string;
@@ -21,18 +26,27 @@ export class Buttons {
   private btns: Btn[] = [];
   private edges: OneShotAction[] = [];
 
-  /** Lay buttons out for the given canvas size (bottom-right cluster + sprint). */
-  layout(w: number, h: number, withAbility: boolean) {
+  /** Lay buttons out inside `rect` — the safe area, NOT the raw viewport, so a
+   *  bottom-right cluster can't end up under the home indicator and a left-side
+   *  button can't hide behind a landscape notch. Each centre is clamped so the
+   *  whole circle (radius + PAD) stays inside the rect. */
+  layout(rect: Rect, withAbility: boolean) {
+    const { x, y, w, h } = rect;
     const R = 42;
+    /** Ideal centre in rect-local coords, pulled back inside if insets eat it. */
+    const at = (bx: number, by: number, r: number) => ({
+      x: clampCenter(x + bx, rect, r + PAD),
+      y: clampCenter(y + by, rect, r + PAD),
+    });
     this.btns = [
-      { id: 'fire', label: 'FIRE', x: w - 80, y: h - 90, r: 54, kind: 'held', held: 'fire', color: '#ff5a52', pressed: false },
-      { id: 'jump', label: 'JUMP', x: w - 170, y: h - 70, r: R, kind: 'oneshot', edge: 'jump', color: '#2f7acc', pressed: false },
-      { id: 'reload', label: 'RELOAD', x: w - 150, y: h - 170, r: R, kind: 'oneshot', edge: 'reload', color: '#ffc02e', pressed: false },
-      { id: 'switch', label: 'SWAP', x: w - 60, y: h - 200, r: R, kind: 'oneshot', edge: 'switchWeapon', color: '#8b6bff', pressed: false },
-      { id: 'sprint', label: 'SPRINT', x: 110, y: h - 190, r: R, kind: 'held', held: 'sprint', color: '#2e9e5b', pressed: false },
+      { id: 'fire', label: 'FIRE', ...at(w - 80, h - 90, 54), r: 54, kind: 'held', held: 'fire', color: '#ff5a52', pressed: false },
+      { id: 'jump', label: 'JUMP', ...at(w - 170, h - 70, R), r: R, kind: 'oneshot', edge: 'jump', color: '#2f7acc', pressed: false },
+      { id: 'reload', label: 'RELOAD', ...at(w - 150, h - 170, R), r: R, kind: 'oneshot', edge: 'reload', color: '#ffc02e', pressed: false },
+      { id: 'switch', label: 'SWAP', ...at(w - 60, h - 200, R), r: R, kind: 'oneshot', edge: 'switchWeapon', color: '#8b6bff', pressed: false },
+      { id: 'sprint', label: 'SPRINT', ...at(110, h - 190, R), r: R, kind: 'held', held: 'sprint', color: '#2e9e5b', pressed: false },
     ];
     if (withAbility) {
-      this.btns.push({ id: 'ability', label: 'ABILITY', x: w - 250, y: h - 150, r: R, kind: 'oneshot', edge: 'ability', color: '#ff7a2f', pressed: false });
+      this.btns.push({ id: 'ability', label: 'ABILITY', ...at(w - 250, h - 150, R), r: R, kind: 'oneshot', edge: 'ability', color: '#ff7a2f', pressed: false });
     }
   }
 

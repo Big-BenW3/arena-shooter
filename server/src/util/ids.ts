@@ -27,3 +27,12 @@ export function makePlayerId(): string {
 export function makePairingToken(): string {
   return randomBytes(32).toString('base64url');
 }
+
+/**
+ * Resume token: short-lived, single-flight, per-(playerId, role) re-bind
+ * credential minted on EVERY `welcome`. Rotated (previous one invalidated) each
+ * time a new one is issued for the same role. Never derived from client input.
+ */
+export function makeResumeToken(): string {
+  return 'rt_' + randomBytes(24).toString('base64url');
+}

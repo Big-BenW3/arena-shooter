@@ -35,6 +35,11 @@ export class RemotePlayers {
         r = { mesh: this.makeMesh(e), prev: e, next: e, prevTime: snap.time, nextTime: snap.time };
         this.scene.add(r.mesh);
         this.map.set(e.id, r);
+      } else if (snap.time < r.nextTime) {
+        // Out-of-order / late snapshot: re-anchor instead of inverting the
+        // interpolation window (which would teleport the remote).
+        r.prev = e; r.prevTime = snap.time;
+        r.next = e; r.nextTime = snap.time;
       } else {
         r.prev = r.next; r.prevTime = r.nextTime;
         r.next = e; r.nextTime = snap.time;

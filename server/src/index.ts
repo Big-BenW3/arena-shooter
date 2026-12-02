@@ -1,28 +1,42 @@
 /**
  * Entry point — the ONE Bun web service deployed to Render.
  * Serves: GET /health (checks + keep-warm) and a WebSocket endpoint at /ws.
- * Owns the RoomManager, PairingService and the single GameLoop.
+ * Owns the RoomManager, PairingService, ResumeTokenService and the GameLoop.
  */
-import { config, isOriginAllowed } from './config';
+import { config, isOriginAllowed, normalizeOrigin } from './config';
 import { healthResponse } from './http/health';
 import { RoomManager } from './rooms/RoomManager';
 import { PairingService } from './pairing/PairingService';
+import { ResumeTokenService } from './pairing/ResumeTokenService';
 import { GameLoop } from './game/GameLoop';
-import { handleMessage, type AppContext } from './ws/dispatch';
-import type { SocketData, AppSocket } from './ws/socket';
+import { handleMessage, forgetConnection, type AppContext } from './ws/dispatch';
+import { SocketRegistry, send, type SocketData, type AppSocket } from './ws/socket';
 import { randomUUID } from 'node:crypto';
 
-const rooms = new RoomManager(config.maxPlayers);
+const registry = new SocketRegistry();
+
 const pairing = new PairingService(config.pairingTokenTtlMs);
+const resume = new ResumeTokenService(config.resumeTokenTtlMs);
+
+const rooms = new RoomManager(config.maxPlayers, {
+  // A swept player loses every credential it ever held.
+  revokeForPlayer: (playerId) => {
+    pairing.revokeForPlayer(playerId);
+    resume.revokeAll(playerId);
+  },
+  // A room deleted past its empty TTL: anything still bound to it is done.
+  onRoomRemoved: (roomCode) => registry.endRoom(roomCode, 'roomClosed'),
+});
 
 const ctx: AppContext = {
   rooms,
   pairing,
-  // The QR encodes the frontend controller page + token. The frontend origin
-  // is passed from the laptop via the Origin header at upgrade time, or set
-  // explicitly via env in production.
-  controllerUrl: (token) => {
-    const base = config.allowedOrigins[0] ?? 'http://localhost:5173';
+  resume,
+  // The QR encodes the frontend controller page + token. Built from the
+  // REQUESTING laptop's Origin header (captured at upgrade) so every deployment
+  // QRs its own domain; falls back to the env default (CONTROLLER_ORIGIN).
+  controllerUrl: (token, origin) => {
+    const base = normalizeOrigin(origin) ?? config.controllerOrigin;
     return `${base}/controller.html?token=${encodeURIComponent(token)}`;
   },
 };
@@ -46,6 +60,8 @@ const server = Bun.serve<SocketData>({
           role: null,
           playerId: null,
           roomCode: null,
+          // Captured here so `requestPairing` can QR THIS laptop's origin.
+          origin: normalizeOrigin(origin),
         } satisfies SocketData,
       });
       return ok ? undefined : new Response('WebSocket upgrade failed', { status: 400 });
@@ -60,7 +76,8 @@ const server = Bun.serve<SocketData>({
     idleTimeout: 60,
 
     open(ws: AppSocket) {
-      ws.send(JSON.stringify({ t: 'connState', state: 'connected' }));
+      registry.add(ws);
+      send(ws, { t: 'connState', state: 'connected' });
     },
 
     message(ws: AppSocket, raw) {
@@ -68,21 +85,26 @@ const server = Bun.serve<SocketData>({
     },
 
     close(ws: AppSocket) {
+      registry.remove(ws);
+      forgetConnection(ws.data.connId);
       const { roomCode, playerId, role } = ws.data;
-      if (!roomCode || !playerId) return;
+      if (!roomCode || !playerId || !role) return;
       const room = rooms.get(roomCode);
       const player = room?.players.get(playerId);
       if (!room || !player) return;
 
       if (role === 'controller' && player.controller === ws) {
-        player.controller = null; // allow clean re-pair
+        // Phone drop: unbind immediately, allow a clean re-pair or a resume.
+        player.controller = null;
+        room.broadcastLobby();
       } else if (role === 'laptop' && player.laptop === ws) {
+        // Laptop drop: keep the slot for the grace window so the tab can
+        // resume (page navigation, tunnel restart, phone-side sleep). The lobby
+        // shows connected=false in the meantime.
         player.laptop = null;
-        // OPEN DECISION: on laptop drop, remove player after a grace period to
-        // support reconnect. MVP: remove immediately.
-        room.removePlayer(playerId);
+        room.startLaptopGrace(playerId);
+        room.broadcastLobby();
       }
-      room.broadcastLobby();
     },
   },
 });
@@ -91,5 +113,7 @@ new GameLoop(rooms, config.tickRate, config.snapshotRate).start();
 
 console.log(
   `[arena-shooter] listening on :${server.port}  env=${config.nodeEnv}  ` +
-    `tick=${config.tickRate}Hz snapshot=${config.snapshotRate}Hz`,
+    `tick=${config.tickRate}Hz snapshot=${config.snapshotRate}Hz  ` +
+    `grace=${config.laptopGraceMs}ms match=${config.matchDurationMs}ms ` +
+    `killLimit=${config.killLimit}`,
 );

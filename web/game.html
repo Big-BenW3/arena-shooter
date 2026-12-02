@@ -10,13 +10,80 @@
   #hud{position:fixed;inset:0;pointer-events:none;color:#fff;font-family:system-ui,sans-serif}
   #crosshair{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;opacity:.85}
   #status{position:fixed;left:12px;top:10px;font-size:13px;background:rgba(0,0,0,.4);padding:6px 10px;border-radius:8px}
+
+  /* link + vitals */
+  #net{position:fixed;right:12px;top:10px;display:flex;align-items:center;gap:8px;
+       background:rgba(0,0,0,.4);padding:6px 10px;border-radius:8px;font-size:13px}
+  .dot{width:10px;height:10px;border-radius:50%;background:#888}
+  .dot.good{background:#5fd35f}.dot.ok{background:#ffc02e}.dot.bad{background:#ff5a52}
+  .dot.unknown{background:#7a7a7a}
+  #vitals{position:fixed;left:12px;bottom:12px;display:flex;gap:18px;align-items:flex-end;
+          font-variant-numeric:tabular-nums;text-shadow:0 2px 6px rgba(0,0,0,.6)}
+  #health{font-size:38px;font-weight:800;line-height:1}
+  #health.low{color:#ff5a52}
+  #ammo{font-size:22px;font-weight:700}
+  #weapon{font-size:13px;opacity:.8;text-transform:uppercase;letter-spacing:1px}
+
+  /* overlays: pointer-events on so buttons work */
+  .overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+           gap:14px;background:rgba(20,14,8,.82);pointer-events:auto;text-align:center;padding:24px}
+  .overlay[hidden]{display:none}
+  #cd-n{font-size:120px;font-weight:900;color:#ffc02e;line-height:1;text-shadow:0 6px 24px rgba(0,0,0,.5)}
+  #overlay-countdown p{margin:0;opacity:.8}
+  h2{margin:0;font-size:28px}
+  #results-list{list-style:none;margin:0;padding:0;min-width:min(520px,90vw)}
+  #results-list li{display:grid;grid-template-columns:36px 1fr 90px 70px 90px;gap:10px;align-items:center;
+                   padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.06);margin:6px 0;font-size:15px}
+  #results-list li.me{outline:2px solid #ffc02e}
+  #results-list .name{text-align:left;font-weight:700}
+  #results-list .char{opacity:.6;font-size:12px;text-transform:uppercase;letter-spacing:1px}
+  #results-list .kd,#results-list .score{text-align:right;font-variant-numeric:tabular-nums}
+  #results-list .score{font-weight:800;color:#ffc02e}
+  #results-note{opacity:.75;font-size:14px;margin:0}
+  button{background:#ff7a2f;color:#fff;font-weight:700;border:2px solid #241c17;border-radius:12px;
+         padding:12px 18px;cursor:pointer;font-size:15px}
+  button.ghost{background:transparent;color:#f4efe6}
+  button[hidden]{display:none}
+  #ended-reason{max-width:440px;opacity:.85;margin:0;line-height:1.5}
 </style>
 </head>
 <body>
   <!-- LAPTOP first-person game client. Renders the world; input comes from the
        paired phone via the server, not from this page. -->
   <canvas id="view"></canvas>
-  <div id="hud"><div id="crosshair"></div><div id="status">connecting…</div></div>
+  <div id="hud">
+    <div id="crosshair"></div>
+    <div id="status">connecting…</div>
+    <div id="net"><span id="net-dot" class="dot unknown"></span><span id="rtt">-- ms</span></div>
+    <div id="vitals">
+      <div id="health">--</div>
+      <div id="ammo">--</div>
+      <div id="weapon">—</div>
+    </div>
+
+    <!-- countdown -->
+    <div id="overlay-countdown" class="overlay" hidden>
+      <div id="cd-n">5</div>
+      <p>Get ready — grab your phone</p>
+    </div>
+
+    <!-- end-of-match scoreboard -->
+    <div id="overlay-results" class="overlay" hidden>
+      <h2>Match over</h2>
+      <ul id="results-list"></ul>
+      <p id="results-note"></p>
+      <button id="results-rematch" hidden>Rematch</button>
+      <button id="results-lobby" class="ghost">Back to lobby</button>
+    </div>
+
+    <!-- session ended / expired -->
+    <div id="overlay-ended" class="overlay" hidden>
+      <h2 id="ended-title">Session ended</h2>
+      <p id="ended-reason"></p>
+      <button id="ended-retry" hidden>Reconnect</button>
+      <button id="ended-lobby">Back to lobby</button>
+    </div>
+  </div>
   <script type="module" src="/src/game/main.ts"></script>
 </body>
 </html>

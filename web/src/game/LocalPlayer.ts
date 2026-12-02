@@ -15,6 +15,11 @@ export class LocalPlayer {
 
   constructor(private readonly cam: FirstPersonCamera) {}
 
+  /** Latest authoritative state, before smoothing (HUD + view model read this). */
+  get auth(): AuthState | null {
+    return this.target;
+  }
+
   /** Receive the latest authoritative state for this player. */
   reconcile(auth: AuthState) {
     this.target = auth;

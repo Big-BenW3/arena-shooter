@@ -4,13 +4,52 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Practice · Arena Shooter</title>
-<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}#view{display:block;width:100vw;height:100vh}</style>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000}
+  #view{display:block;width:100vw;height:100vh;cursor:crosshair}
+  #hud{position:fixed;inset:0;pointer-events:none;color:#fff;font-family:system-ui,sans-serif}
+  #crosshair{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;opacity:.85}
+  #hitmark{position:fixed;left:50%;top:50%;width:26px;height:26px;margin:-13px;border-radius:50%;
+           border:2px solid #ffc02e;opacity:0;transform:scale(.6)}
+  #hitmark.on{opacity:1;transform:scale(1)}
+  #scoreboard{position:fixed;left:12px;top:12px;background:rgba(0,0,0,.4);padding:10px 14px;border-radius:10px}
+  #score{font-size:30px;font-weight:800;line-height:1}
+  #hits{font-size:13px;opacity:.85}
+  #vitals{position:fixed;left:12px;bottom:12px;display:flex;gap:18px;align-items:flex-end;
+          font-variant-numeric:tabular-nums;text-shadow:0 2px 6px rgba(0,0,0,.6)}
+  #ammo{font-size:26px;font-weight:800}
+  #ammo.low{color:#ff5a52}
+  #weapon{font-size:13px;opacity:.8;text-transform:uppercase;letter-spacing:1px}
+  #mode{position:fixed;right:12px;bottom:12px;font-size:12px;opacity:.7;text-align:right;max-width:46vw}
+  #hint{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);font-size:13px;opacity:.85;
+        background:rgba(0,0,0,.45);padding:8px 14px;border-radius:999px;text-align:center}
+  b{color:#ffc02e}
+  #restart{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:auto;
+           background:#ff7a2f;color:#fff;font-weight:700;border:2px solid #241c17;border-radius:12px;
+           padding:14px 22px;cursor:pointer;font-size:16px}
+  #restart[hidden]{display:none}
+</style>
 </head>
 <body>
   <!-- Practice reuses the real movement/aim/weapon systems against stationary
-       + moving targets (and bots if feasible). Shares the game render client;
-       networking is replaced by a local simulation. -->
+       + moving targets. Shares the game render client; networking is replaced
+       by a local instance of the server's authoritative simulation. -->
   <canvas id="view"></canvas>
+  <div id="hud">
+    <div id="crosshair"></div>
+    <div id="hitmark"></div>
+    <div id="scoreboard">
+      <div id="score">0</div>
+      <div id="hits">0/0 · 0%</div>
+    </div>
+    <div id="vitals">
+      <div id="ammo">--</div>
+      <div id="weapon">—</div>
+    </div>
+    <div id="hint"><b>WASD</b> move · <b>click</b> look+fire · <b>R</b> reload · <b>1-5</b> weapon · <b>Space</b> jump</div>
+    <div id="mode">input: —</div>
+    <button id="restart" hidden>Drill complete — run it again</button>
+  </div>
   <script type="module" src="/src/practice/main.ts"></script>
 </body>
 </html>

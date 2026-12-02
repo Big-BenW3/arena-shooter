@@ -25,6 +25,20 @@ services:
         value: "8"
       - key: PAIRING_TOKEN_TTL
         value: "120"
+      # Frontend origin used to build the controller QR URL when a laptop
+      # presents no Origin header (the per-request Origin always wins).
+      - key: CONTROLLER_ORIGIN
+        sync: false
+      # Resume-token lifetime (seconds) and the laptop-drop grace window (ms).
+      - key: RESUME_TOKEN_TTL
+        value: "900"
+      - key: LAPTOP_GRACE
+        value: "60"
+      # Match length (seconds) and the first-to-N kill limit.
+      - key: MATCH_DURATION
+        value: "180"
+      - key: KILL_LIMIT
+        value: "25"
 # NOTE (Free tier): spins down after ~15 min idle (~1 min cold start),
 # 750 instance-hours/month, ephemeral disk, single instance, may restart
 # anytime. Incoming WS messages count as activity. See ARCHITECTURE §8.

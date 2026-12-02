@@ -2,21 +2,34 @@
  * Fixed virtual joystick (lower-left) — MOVEMENT ONLY, never camera.
  * Fixed base position; thumb clamps to radius; configurable dead zone. Emits
  * normalized axes in [-1, 1].
+ *
+ * "Fixed-to-touch": the base appears where the thumb lands (inside the safe
+ * area), so the player never has to hunt for an invisible stick.
  */
 import { CONTROLLER } from '@arena/shared';
 import type { MoveAxes } from '@arena/shared';
 import type { PointerSample } from './pointer';
+import { clampCenter, type Rect } from './safeArea';
+
+/** Base radius range: big enough to hit, small enough for a short screen. */
+const MIN_RADIUS = 30;
+const MAX_RADIUS = 78;
 
 export class Joystick {
   private baseX = 0;
   private baseY = 0;
-  private readonly radius = 70;
+  private radius = 70;
   private thumbX = 0;
   private thumbY = 0;
   active = false;
   axes: MoveAxes = { x: 0, y: 0 };
 
-  /** Place the base at a point in the lower-left region. */
+  /** Scale the stick to the current layout. */
+  setRadius(r: number) {
+    this.radius = Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, r));
+  }
+
+  /** Place the base at an explicit point. */
   setBase(x: number, y: number) {
     this.baseX = x;
     this.baseY = y;
@@ -24,12 +37,22 @@ export class Joystick {
     this.thumbY = y;
   }
 
-  press(p: PointerSample) {
+  /** A thumb claimed the stick. `bounds` (the safe area) keeps the whole ring
+   *  on-screen, but never moves the base away from where the player touched. */
+  press(p: PointerSample, bounds?: Rect) {
     this.active = true;
-    this.setBase(p.x, p.y); // fixed-to-touch: base appears where the thumb lands
+    if (bounds) {
+      this.setBase(
+        clampCenter(p.x, bounds, this.radius),
+        clampCenter(p.y, bounds, this.radius),
+      );
+    } else {
+      this.setBase(p.x, p.y);
+    }
   }
 
   move(p: PointerSample) {
+    if (!this.active) return; // a stray move can't resurrect the stick
     let dx = p.x - this.baseX;
     let dy = p.y - this.baseY;
     const dist = Math.hypot(dx, dy) || 1;
@@ -59,7 +82,7 @@ export class Joystick {
     ctx.globalAlpha = 0.5;
     ring(ctx, this.baseX, this.baseY, this.radius, '#fff');
     ctx.globalAlpha = 0.8;
-    disc(ctx, this.thumbX, this.thumbY, 30, '#ff7a2f');
+    disc(ctx, this.thumbX, this.thumbY, this.radius * 0.4, '#ff7a2f');
     ctx.restore();
   }
 }
