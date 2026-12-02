@@ -21,6 +21,14 @@ import type { Buttons } from './Buttons';
 export class InputSender {
   private seq = 1;
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** True when the last frame we actually SENT carried any activity. The idle
+   *  skip must never swallow the release edge: after activity stops we emit
+   *  exactly ONE all-neutral frame so the server's merged input decays back to
+   *  rest. Without it the last held/move state latches on the server forever
+   *  (fire released with no other input → stuck auto-fire; stick stranded
+   *  after a button re-layout). Reset on stop() so a re-pair after a drop also
+   *  clears whatever held state survived on the server. */
+  private lastSentActive = false;
 
   constructor(
     private readonly conn: Connection,
@@ -40,6 +48,7 @@ export class InputSender {
   stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.lastSentActive = false;
   }
 
   private flush() {
@@ -49,12 +58,15 @@ export class InputSender {
     const move = this.stick.axes;
 
     // Skip entirely-idle frames to save bandwidth, but always send a frame that
-    // carries movement, an active look, held buttons or any one-shot edge.
+    // carries movement, an active look, held buttons or any one-shot edge —
+    // AND always send the single all-neutral frame that follows the last
+    // active one, so nothing latches on the server.
     const idle =
       move.x === 0 && move.y === 0 &&
       lookDelta.dx === 0 && lookDelta.dy === 0 &&
       !held.fire && !held.sprint && edges.length === 0;
-    if (idle) return;
+    if (idle && !this.lastSentActive) return;
+    this.lastSentActive = !idle;
 
     const input: InputState = {
       seq: this.seq++,

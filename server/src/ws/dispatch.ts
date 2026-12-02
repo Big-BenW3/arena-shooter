@@ -185,6 +185,20 @@ function route(ctx: AppContext, ws: AppSocket, msg: ClientMessage): void {
           message: 'A match is already starting or running',
         });
       }
+      // ARCHITECTURE §6: no match begins for a player expected to use a phone
+      // until their controller is paired (or they opted into alternate input).
+      // LABELED DEFAULT (open decision): the `altInput` opt-in flag does not
+      // exist yet — Phase C may add a per-player opt-in message. Until then the
+      // gate is absolute and the lobby shows exactly who is waiting.
+      const unpaired = [...room.players.values()].filter((p) => !p.controllerPaired);
+      if (unpaired.length > 0) {
+        const names = unpaired.map((p) => p.name).join(', ');
+        return send(ws, {
+          t: 'error',
+          code: 'unpaired',
+          message: `Waiting for a phone to pair: ${names}`,
+        });
+      }
       startMatch(room);
       break;
     }

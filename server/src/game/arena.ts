@@ -13,7 +13,12 @@
  * PLAYER_RADIUS whose feet sit at `pos.y` and whose head is at
  * `pos.y + PLAYER_HEIGHT`. Collision is fully analytic (no physics engine):
  *   1. horizontal penetration against every AABB whose Y range overlaps the
- *      capsule is resolved by pushing the circle out along the closest normal;
+ *      capsule is resolved by pushing the circle out along the closest normal
+ *      (`resolveHorizontal`). Only the blocked component of the motion is
+ *      cancelled — the component along the surface survives, so grazing a wall
+ *      or a corner slides instead of stopping dead (`moveAndCollide` also clips
+ *      the into-surface part of the velocity, so momentum never grinds into a
+ *      wall);
  *   2. the feet are then snapped onto the highest supporting AABB top under the
  *      capsule (max(0, …)), which is what makes the platform raise the player.
  */
@@ -124,24 +129,39 @@ function closestXZ(
 }
 
 /**
+ * Result of a horizontal push-out. `pos` is mutated in place; the normal is the
+ * unit direction of the LAST applied push (0,0 when nothing was pushed), so the
+ * caller can also cancel the into-surface part of a velocity (wall sliding).
+ */
+export interface PushOut {
+  pushed: boolean;
+  nx: number;
+  nz: number;
+}
+
+/**
  * Push the player circle out of every solid it currently penetrates. Mutates
  * `pos` in place. `pos.y` is the capsule's feet height. Runs two passes so that
  * inside corners (where two walls meet) converge instead of fighting.
  *
- * Containment guarantee: the caller advances the circle by at most
- * WALK_SPEED * SPRINT_MULT * dt ≈ 0.32 units per fixed step, which is below
- * PLAYER_RADIUS, so a step can never tunnel through a solid — every penetration
- * is resolved, and the arena stays closed.
+ * Deterministic: boxes are visited in `ARENA_BOXES` order, twice.
+ *
+ * Containment guarantee: `moveAndCollide` advances the circle in slices of at
+ * most SUBSTEP_LIMIT (0.5 u), far below the >1.9 u of displacement a single
+ * pass would need to tunnel a 1-thick wall, so a step can never skip past a
+ * solid — every penetration is resolved and the arena stays closed.
  */
-export function resolveHorizontal(pos: Vec3): boolean {
-  let moved = false;
+export function resolveHorizontalOut(pos: Vec3): PushOut {
+  let pushed = false;
+  let nx = 0;
+  let nz = 0;
   const r2 = PLAYER_RADIUS * PLAYER_RADIUS;
   for (let pass = 0; pass < 2; pass++) {
     for (const bx of ARENA_BOXES) {
       if (!overlapsY(bx, pos.y)) continue;
       const near = closestXZ(bx, pos.x, pos.z);
       if (near.dist2 >= r2) continue;
-      moved = true;
+      pushed = true;
       if (near.dist2 < EPS) {
         // Centre is inside the box (should not happen) — eject along the
         // shallowest axis so the player never gets stuck inside geometry.
@@ -150,18 +170,92 @@ export function resolveHorizontal(pos: Vec3): boolean {
         const toMinZ = pos.z - bx.min.z;
         const toMaxZ = bx.max.z - pos.z;
         const min = Math.min(toMinX, toMaxX, toMinZ, toMaxZ);
-        if (min === toMinX) pos.x = bx.min.x - PLAYER_RADIUS;
-        else if (min === toMaxX) pos.x = bx.max.x + PLAYER_RADIUS;
-        else if (min === toMinZ) pos.z = bx.min.z - PLAYER_RADIUS;
-        else pos.z = bx.max.z + PLAYER_RADIUS;
+        if (min === toMinX) {
+          pos.x = bx.min.x - PLAYER_RADIUS;
+          nx = -1;
+          nz = 0;
+        } else if (min === toMaxX) {
+          pos.x = bx.max.x + PLAYER_RADIUS;
+          nx = 1;
+          nz = 0;
+        } else if (min === toMinZ) {
+          pos.z = bx.min.z - PLAYER_RADIUS;
+          nx = 0;
+          nz = -1;
+        } else {
+          pos.z = bx.max.z + PLAYER_RADIUS;
+          nx = 0;
+          nz = 1;
+        }
         continue;
       }
       const d = Math.sqrt(near.dist2);
-      pos.x = near.cx + (near.dx / d) * PLAYER_RADIUS;
-      pos.z = near.cz + (near.dz / d) * PLAYER_RADIUS;
+      const ux = near.dx / d;
+      const uz = near.dz / d;
+      pos.x = near.cx + ux * PLAYER_RADIUS;
+      pos.z = near.cz + uz * PLAYER_RADIUS;
+      nx = ux;
+      nz = uz;
     }
   }
-  return moved;
+  return { pushed, nx, nz };
+}
+
+/** Push-out convenience wrapper (does anything overlap?). See above. */
+export function resolveHorizontal(pos: Vec3): boolean {
+  return resolveHorizontalOut(pos).pushed;
+}
+
+/**
+ * Labeled default: the largest horizontal displacement resolved in one
+ * collision pass. A sprint step is ~0.32 u (9.6 u/s at the frozen 30 Hz tick),
+ * comfortably below this — the split only ever fires as a safety net for a
+ * future speed buff or a coarser tick.
+ */
+export const SUBSTEP_LIMIT = 0.5;
+
+/** Hard cap on sub-moves per step so a pathological velocity cannot spin. */
+const MAX_SUBSTEPS = 8;
+
+/**
+ * Advance `pos` by `vel * dt`, resolving world collision per slice and sliding
+ * along whatever it hit: the position is pushed out of the solid and the
+ * into-surface component of `vel` is cancelled in place, so only the motion
+ * along the surface survives (per-axis resolution and velocity projection
+ * coincide for these axis-aligned boxes).
+ *
+ * Returns true when the move was blocked by geometry.
+ */
+export function moveAndCollide(
+  pos: Vec3,
+  vel: { x: number; z: number },
+  dt: number,
+): boolean {
+  const dx = vel.x * dt;
+  const dz = vel.z * dt;
+  const dist = Math.hypot(dx, dz);
+  if (dist <= SUBSTEP_LIMIT) return slice(pos, vel, dx, dz);
+  const steps = Math.min(MAX_SUBSTEPS, Math.ceil(dist / SUBSTEP_LIMIT));
+  let blocked = false;
+  for (let i = 0; i < steps; i++) {
+    if (slice(pos, vel, dx / steps, dz / steps)) blocked = true;
+  }
+  return blocked;
+}
+
+/** One collision pass: move, push out, cancel the into-surface velocity. */
+function slice(pos: Vec3, vel: { x: number; z: number }, dx: number, dz: number): boolean {
+  pos.x += dx;
+  pos.z += dz;
+  const out = resolveHorizontalOut(pos);
+  if (!out.pushed) return false;
+  const vn = vel.x * out.nx + vel.z * out.nz;
+  if (vn < 0) {
+    // Project the velocity onto the wall plane: drop the into-surface part.
+    vel.x -= vn * out.nx;
+    vel.z -= vn * out.nz;
+  }
+  return true;
 }
 
 /**

@@ -4,7 +4,7 @@ Every WebSocket frame between a browser client and the Bun server is a single
 JSON object with a `t` discriminator. The shapes live in
 `packages/shared/src/protocol.ts` and are imported by both sides, so the
 contract cannot drift. Bump `PROTOCOL_VERSION` (`packages/shared/src/constants.ts`)
-on any breaking change. Version: **1**.
+on any breaking change. Version: **2** (resume handshake, results/rematch).
 
 ## Client → Server
 

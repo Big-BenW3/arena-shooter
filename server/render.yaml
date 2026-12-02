@@ -29,7 +29,7 @@ services:
       # presents no Origin header (the per-request Origin always wins).
       - key: CONTROLLER_ORIGIN
         sync: false
-      # Resume-token lifetime (seconds) and the laptop-drop grace window (ms).
+      # Resume-token lifetime (seconds) and the laptop-drop grace window (seconds).
       - key: RESUME_TOKEN_TTL
         value: "900"
       - key: LAPTOP_GRACE

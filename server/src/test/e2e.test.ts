@@ -249,6 +249,8 @@ let laptopA!: TestClient;
 let laptopB!: TestClient;
 let laptopC!: TestClient;
 let phone1!: TestClient;
+let phoneB!: TestClient;
+let phoneC!: TestClient;
 let roomCode = '';
 let hostId = '';
 let bPlayerId = '';
@@ -327,6 +329,30 @@ describe('arena-shooter server e2e (subprocess)', () => {
       (m) => m.t === 'lobby' && me(m.lobby, wA.playerId)?.controllerPaired === true,
     );
     expect(me(lobby.lobby, wA.playerId).connected).toBe(true);
+
+    /* --- laptops B and C pair their own phones too, so the room is fully
+     *     paired and the (authoritative) unpaired-start gate of test 2 holds.
+     *     Each pairing is an independent laptop→token→phone dance. --- */
+    for (const [laptop, slot] of [
+      [laptopB, 2],
+      [laptopC, 3],
+    ] as const) {
+      laptop.send({ t: 'requestPairing' });
+      const tok = await laptop.wait((m) => m.t === 'pairingToken');
+      const ph = await connect(base);
+      ph.send({ t: 'hello', role: 'controller', token: tok.token });
+      const welcome = await ph.wait((m) => m.t === 'welcome');
+      expect(welcome.role).toBe('controller');
+      expect(typeof welcome.resumeToken).toBe('string');
+      await laptop.wait((m) => m.t === 'controllerBound');
+      if (slot === 2) phoneB = ph;
+      else phoneC = ph;
+    }
+    const fullLobby = await laptopA.wait((m) =>
+      m.t === 'lobby' &&
+      m.lobby.players.every((p: AnyMsg) => p.controllerPaired === true),
+    );
+    expect(fullLobby.lobby.players.length).toBe(3);
 
     /* --- ADVERSARIAL: phone P2 with the SAME (consumed) token --- */
     const phone2 = await connect(base);
@@ -670,4 +696,63 @@ describe('laptop grace window sweep', () => {
     });
     expect((await retry.wait((m) => m.t === 'error')).code).toBe('resume_failed');
   }, 30_000);
+});
+
+/* ------------------------- unpaired start gate ----------------------------- */
+
+describe('unpaired start gate (ARCHITECTURE §6)', () => {
+  let server: ServerHandle;
+  let base: string;
+
+  beforeAll(async () => {
+    server = await startServer({ LAPTOP_GRACE: '300', RESUME_TOKEN_TTL: '900' });
+    base = `http://127.0.0.1:${server.port}`;
+  }, 60_000);
+
+  afterAll(async () => {
+    await server?.stop();
+  });
+
+  test('a match cannot start while a phone-expecting player is unpaired', async () => {
+    const host = await connect(base);
+    host.send({ t: 'createRoom', name: 'Host' });
+    const wHost = await host.wait((m) => m.t === 'welcome');
+
+    const guest = await connect(base);
+    guest.send({ t: 'joinRoom', roomCode: wHost.roomCode, name: 'Guest' });
+    const wGuest = await guest.wait((m) => m.t === 'welcome');
+
+    // Only the host pairs a phone.
+    host.send({ t: 'requestPairing' });
+    const tok = await host.wait((m) => m.t === 'pairingToken');
+    const ph = await connect(base);
+    ph.send({ t: 'hello', role: 'controller', token: tok.token });
+    await ph.wait((m) => m.t === 'welcome');
+
+    // The guest has no phone, so the gate refuses.
+    host.send({ t: 'startMatch' });
+    const err = await host.wait((m) => m.t === 'error');
+    expect(err.code).toBe('unpaired');
+    expect(err.message).toContain('Guest');
+    // …and nothing started.
+    const stillLobby = host.last<AnyMsg>('lobby')!;
+    expect(stillLobby.lobby.phase).toBe('lobby');
+
+    // Once the guest pairs, the same call starts the match.
+    guest.send({ t: 'requestPairing' });
+    const tok2 = await guest.wait((m) => m.t === 'pairingToken');
+    const ph2 = await connect(base);
+    ph2.send({ t: 'hello', role: 'controller', token: tok2.token });
+    await ph2.wait((m) => m.t === 'welcome');
+
+    host.send({ t: 'startMatch' });
+    const cd = await host.wait((m) => m.t === 'countdown');
+    expect(cd.n).toBeGreaterThan(0);
+    await host.wait((m) => m.t === 'lobby' && m.lobby.phase === 'live', 15_000);
+
+    host.close();
+    guest.close();
+    ph.close();
+    ph2.close();
+  }, 40_000);
 });
