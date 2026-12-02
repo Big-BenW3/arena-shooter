@@ -5,10 +5,13 @@
  *
  * All weapons are hitscan in v1 (no projectiles): a shot is a single ray from
  * the shooter's eye along (yaw, pitch), tested against the other players'
- * capsules and the arena AABBs; the NEAREST hit wins.
+ * capsules, the practice drill's targets (AABBs) and bot (capsule), and the
+ * arena AABBs; the NEAREST hit wins. Practice entities are NOT colliders —
+ * they only ever appear as ray candidates, so they can never block movement.
  */
 import type { Room } from '../rooms/Room';
 import type { Player } from '../rooms/Player';
+import type { PracticeDrill } from './practice';
 import {
   ARENA_RAY_BOXES,
   EYE_HEIGHT,
@@ -31,13 +34,23 @@ export interface RayHit {
   t: number;
   /** Victim player id, when a player was hit. */
   playerId?: string;
+  /** Practice target id, when a target board was hit. */
+  targetId?: string;
+  /** Practice bot id, when the bot was hit. */
+  botId?: string;
   /** World-space hit height (for the headshot test). */
   y: number;
 }
 
 /**
- * Nearest hit along a ray: players' capsules and the arena solids. `ignoreId`
- * is the shooter, who can never shoot themselves.
+ * Nearest hit along a ray: players' capsules, the practice drill's targets and
+ * bot, and the arena solids. `ignoreId` is the shooter, who can never shoot
+ * themselves (it is also the bot id when the BOT is the one firing, so a bot
+ * never hits its own capsule).
+ *
+ * Nearest-wins is enforced by shrinking `bestT` as candidates are accepted, so
+ * a wall in front of a target always answers first — targets can never be hit
+ * through geometry.
  */
 export function raycast(
   origin: { x: number; y: number; z: number },
@@ -45,6 +58,7 @@ export function raycast(
   range: number,
   ignoreId: string,
   room: Room,
+  opts?: { ignoreDrill?: boolean },
 ): RayHit | null {
   let best: RayHit | null = null;
   let bestT = range;
@@ -70,6 +84,51 @@ export function raycast(
     best = { t, playerId: other.id, y: origin.y + dir.y * t };
   }
 
+  // Practice drill entities: target boards are AABBs, the bot is a capsule.
+  // Both are hit-test-only (never colliders), and a destroyed entity is inert.
+  const drill: PracticeDrill | null = room.practice;
+  // The practice BOT is itself a drill entity: its own shots must ignore the
+  // drills (a bot shot never hits its own capsule, and boards must never
+  // swallow a bot's line of sight to the player).
+  if (drill && !opts?.ignoreDrill) {
+    for (const tgt of drill.targets) {
+      if (tgt.health <= 0) continue;
+      const t = rayAABB(
+        origin.x,
+        origin.y,
+        origin.z,
+        dir.x,
+        dir.y,
+        dir.z,
+        tgt.aabb,
+        bestT,
+      );
+      if (t < 0) continue;
+      bestT = t;
+      best = { t, targetId: tgt.id, y: origin.y + dir.y * t };
+    }
+    for (const bot of drill.bots) {
+      if (bot.id === ignoreId || !bot.alive) continue;
+      const t = rayCapsule(
+        origin.x,
+        origin.y,
+        origin.z,
+        dir.x,
+        dir.y,
+        dir.z,
+        bot.pos.x,
+        bot.pos.z,
+        bot.pos.y,
+        bot.pos.y + PLAYER_HEIGHT,
+        PLAYER_RADIUS,
+        bestT,
+      );
+      if (t < 0) continue;
+      bestT = t;
+      best = { t, botId: bot.id, y: origin.y + dir.y * t };
+    }
+  }
+
   for (const bx of ARENA_RAY_BOXES) {
     const t = rayAABB(
       origin.x,
@@ -89,7 +148,13 @@ export function raycast(
   return best;
 }
 
-/** Apply damage; on death bump the scoreboard and possibly end the match. */
+/**
+ * Apply damage; on death bump the scoreboard and possibly end the match.
+ * Also used for the practice bot's shots: `attackerId` is then the bot's id,
+ * which is not a player, so `killer` is undefined — the victim still dies and
+ * respawns exactly like in a match, but no kill is credited and (correctly for
+ * a practice room, which never ends) no match is finished.
+ */
 export function applyDamage(
   room: Room,
   victim: Player,
@@ -164,7 +229,19 @@ export function updateCombat(room: Room, p: Player, dt: number, now: number): vo
   };
   const dir = dirFromYawPitch(p.auth.yaw, p.auth.pitch);
   const hit = raycast(eye, dir, spec.range, p.id, room);
-  if (!hit?.playerId) return; // hit a wall, the floor, or nothing at all
+  if (!hit) return; // nothing at all
+
+  // Practice drill: flat weapon damage (no headshot multiplier on boards or
+  // the bot — a drill rewards aiming, not hit-zone luck).
+  if (hit.targetId) {
+    room.practice?.hitTarget(hit.targetId, spec.dmg);
+    return;
+  }
+  if (hit.botId) {
+    room.practice?.hitBot(hit.botId, spec.dmg);
+    return;
+  }
+  if (!hit.playerId) return; // hit a wall, the floor, or nothing at all
 
   const victim = room.players.get(hit.playerId);
   if (!victim) return;

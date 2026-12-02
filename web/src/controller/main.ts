@@ -12,9 +12,25 @@
  *     the QR URL.
  *  4. Only once `welcome` has bound us to a player do we start pumping input.
  *     A dropped socket stops the pump, releases every held control and shows
- *     `reconnecting…`; the next open resumes (the pairing token is gone).
+ *     `reconnecting… (attempt N)`; the next open resumes (the pairing token is
+ *     gone).
+ *
+ * A real phone test got stuck on "connecting…", so every way that can happen
+ * is now a named state on the diagnostic bar (see ./hud, ./failures,
+ * ./endpoint) with the URL that is being dialed and a RETRY where retrying can
+ * help. The failure classes handled here:
+ *   - no/incomplete `?token=`      → say so before dialing (never send a
+ *                                    meaningless `hello` and wait for silence);
+ *   - socket never opens           → "can't reach the game server" + why, not
+ *                                    "reconnecting…";
+ *   - `error` before `welcome`      → the pairing was refused; stop and show the
+ *                                    code-specific reason (the greeting is only
+ *                                    ever sent on open, so a retry is a NEW
+ *                                    socket — see redial());
+ *   - socket opens but never replies → watchdog after WELCOME_TIMEOUT_MS;
+ *   - mid-session drop              → reconnecting with an attempt count.
  */
-import { CONN_STATE, type ClientMessage } from '@arena/shared';
+import { CONN_STATE, LIMITS, type ClientMessage, type ServerMessage } from '@arena/shared';
 import { Connection } from '../net/Connection';
 import {
   attachPointerRouter,
@@ -26,8 +42,17 @@ import { Joystick } from './Joystick';
 import { LookArea } from './LookArea';
 import { Buttons } from './Buttons';
 import { InputSender } from './InputSender';
-import { Hud } from './hud';
+import { Hud, type HudContext, type HudStatus } from './hud';
 import { safeRect, type Rect } from './safeArea';
+import {
+  attachFailure,
+  isPairingDead,
+  malformedPairingCodeFailure,
+  noPairingCodeFailure,
+  sessionEndedFailure,
+  type Failure,
+} from './failures';
+import { describeUrl, isDialableUrl, serverSocketUrl } from './endpoint';
 import {
   clearCredentials,
   loadCredentials,
@@ -37,10 +62,7 @@ import {
 
 const canvas = document.getElementById('pad') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
-const connEl = document.getElementById('conn')!;
-const countEl = document.getElementById('count')!;
-const fatalEl = document.getElementById('fatal')!;
-const hud = new Hud(connEl, countEl, fatalEl);
+const hud = Hud.attach();
 
 const WITH_ABILITY = false; // enable if the approved design uses abilities
 
@@ -120,7 +142,11 @@ const handle: PointerRouterHandle = attachPointerRouter(canvas, router);
 // --- connection + pairing ----------------------------------------------------
 
 /** Pairing token from the QR URL: single-use, `hello` only, never replayable. */
-const pairingToken = new URLSearchParams(location.search).get('token') ?? '';
+const pairingToken = (new URLSearchParams(location.search).get('token') ?? '').trim();
+/** A token the server will reject at its validation gate (it is length-checked
+ *  against the same LIMITS we use) without consuming anything. */
+const pairingTokenPlausible =
+  pairingToken.length >= LIMITS.TOKEN_MIN && pairingToken.length <= LIMITS.TOKEN_MAX;
 
 /** Resume credentials minted by the last `welcome` on this tab. */
 let creds: ResumeCredentials | null = loadCredentials();
@@ -128,9 +154,32 @@ let creds: ResumeCredentials | null = loadCredentials();
 let everPaired = false;
 /** True once pairing is unrecoverable: no more reconnects, no HUD churn. */
 let terminal = false;
+/** True once THIS tab has had a socket open. Distinguishes "no route to the
+ *  server" (never opened) from "dropped mid-session" (reconnecting). */
+let everOpened = false;
+/** Dials made since the last successful pairing, for the attempt count. */
+let attempt = 0;
 
-const conn = new Connection();
-const sender = new InputSender(conn, stick, look, buttons);
+/** Which endpoint the phone is dialing, and its short form for the bar. */
+const socketUrl = serverSocketUrl();
+const shortUrl = describeUrl(socketUrl);
+
+/** Context for the bar: URL + attempt + (once known) the room we are in. */
+function bar(): HudContext {
+  return { url: shortUrl, attempt, roomCode: creds?.roomCode };
+}
+
+/**
+ * The connection under repair. Replaced wholesale by `redial()` rather than
+ * reconnected in place: `Connection` has no guard against a LATE `onclose`
+ * from the socket we are abandoning opening a second one behind our back, and
+ * a second dial burns the single-use pairing token (the server would answer
+ * `bad_token` while we are in fact paired). A fresh instance per dial makes
+ * that impossible.
+ */
+let conn = new Connection();
+/** The sender follows `conn`, so it never pumps into a retired connection. */
+const sender = new InputSender(() => conn, stick, look, buttons);
 
 /** Drop every held control and stop pumping input. Runs on socket close and on
  *  any terminal state, so a dead connection can never leave FIRE held, the
@@ -142,19 +191,18 @@ function releaseInput() {
   hud.clearCountdown();
 }
 
-/** Rejections that make this pairing unrecoverable: the pairing token is
- *  single-use and the resume token is single-flight, so no retry can succeed. */
-const PAIRING_DEAD = new Set(['resume_failed', 'gone', 'no_room', 'bad_token']);
-
-/** Terminal state: stop reconnecting, release everything, say why on screen. */
-function shutDown(label: string, detail: string, fatal: boolean) {
+/**
+ * Terminal state: stop reconnecting, release everything, say why on screen.
+ * `f.fatal` takes over the screen (dead pairing, nothing to retry); everything
+ * else stays on the bar with a RETRY button.
+ */
+function fail(f: Failure) {
   terminal = true;
   conn.setHello(null); // nothing left to attach with
   releaseInput();
   clearCredentials(); // replaying a consumed token can only fail
   conn.close(); // a dead pairing must not retry forever
-  if (fatal) hud.fatal(label, detail);
-  else hud.set('ended', detail);
+  hud.failure(f, bar());
 }
 
 /**
@@ -185,33 +233,116 @@ function attach(): ClientMessage | null {
   return { t: 'hello', role: 'controller', token: pairingToken };
 }
 
-conn.setHello(attach).onStateChange((s) => {
+/**
+ * Why the socket could not be reached, in words a user can act on. The three
+ * cases that actually happen on a phone test:
+ *   - VITE_SERVER_URL is an https:// / bare path → not a ws:// address at all;
+ *   - VITE_SERVER_URL is still the localhost default → it means THIS phone;
+ *   - everything else → the address did not answer (server down, Wi-Fi off).
+ */
+function unreachableHint(): string {
+  if (!isDialableUrl(socketUrl)) {
+    return 'That is not a ws:// or wss:// address — check VITE_SERVER_URL';
+  }
+  try {
+    const host = new URL(socketUrl).hostname;
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return '“localhost” is this phone — set VITE_SERVER_URL to your computer';
+    }
+  } catch {
+    /* fall through to the generic hint */
+  }
+  return 'No answer from that address — check Wi-Fi / the server, then Retry';
+}
+
+function onConnState(s: 'open' | 'closed' | 'reconnecting') {
   if (s === 'open') {
+    everOpened = true;
     if (terminal) return;
-    // The greeting frame went out with the open; we are bound once `welcome`
-    // arrives, so the pill stays on 'connecting…' until then.
-    hud.set(CONN_STATE.CONNECTING);
+    // The greeting frame went out with this open. We are bound only when
+    // `welcome` arrives, so the bar says exactly that — and arms a watchdog,
+    // because "socket open, greeting sent, then silence" is the classic hang
+    // and the greeting is never re-sent on a socket that stays open.
+    hud.set('waiting', { ...bar(), resume: creds !== null });
+    armWatchdog();
     return;
   }
+
+  disarmWatchdog();
 
   if (s === 'closed') {
     // The socket is gone the instant we hear about it.
     releaseInput();
-    if (!terminal) hud.set(CONN_STATE.RECONNECTING);
+    attempt += 1;
+    if (terminal) return;
+    if (!everOpened) {
+      // Never opened: nothing is listening at that URL. Calling this
+      // "reconnecting…" would be a lie, and it is the one case where the URL
+      // is the whole answer.
+      hud.set('unreachable', { ...bar(), detail: unreachableHint() });
+      return;
+    }
+    hud.set(CONN_STATE.RECONNECTING, bar());
     return;
   }
 
   // 'reconnecting' — Connection is backing off and will open again.
-  if (!terminal) hud.set(CONN_STATE.RECONNECTING);
-});
+  if (terminal) return;
+  hud.update(bar());
+}
 
-conn.onMessage((msg) => {
+/** A socket that opened, sent its greeting and got no reply.
+ *  `WELCOME_TIMEOUT_MS` is generous: a paired room answers `welcome` or `error`
+ *  in milliseconds, so anything slower is a hung server or a dead pairing. */
+const WELCOME_TIMEOUT_MS = 9000;
+let welcomeTimer: ReturnType<typeof setTimeout> | null = null;
+function armWatchdog() {
+  disarmWatchdog();
+  welcomeTimer = setTimeout(() => {
+    welcomeTimer = null;
+    if (terminal || everPaired) return;
+    hud.set('waiting', {
+      ...bar(),
+      resume: creds !== null,
+      detail: `No reply in ${Math.round(WELCOME_TIMEOUT_MS / 1000)}s — check the code, then Retry`,
+    });
+  }, WELCOME_TIMEOUT_MS);
+}
+function disarmWatchdog() {
+  if (welcomeTimer !== null) clearTimeout(welcomeTimer);
+  welcomeTimer = null;
+}
+
+/** A rejection that arrived BEFORE any `welcome` — the server refused to bind
+ *  this phone. The socket stays open and the greeting is never re-sent, so this
+ *  is where the old code showed the message for five seconds and then fell back
+ *  to "connecting…" forever. Now: stop trying to pair and say exactly what the
+ *  server said. */
+function reject(code: string, message: string) {
+  if (terminal) return; // a straggler from a pairing we already retired
+  if (!everPaired || isPairingDead(code)) {
+    fail(attachFailure(code, message));
+    return;
+  }
+  // Already paired and the code is recoverable: show it, keep playing.
+  hud.soft(message);
+}
+
+function onConnMessage(msg: ServerMessage) {
   switch (msg.t) {
     case 'welcome': {
+      disarmWatchdog();
       if (msg.role !== 'controller') {
         // A welcome for another role on this socket means the server never
-        // paired us; storing it would poison every later resume.
-        hud.soft('pairing rejected');
+        // paired us; storing it would poison every later resume, and driving
+        // with it would be driving somebody else's player.
+        fail({
+          status: 'fatal',
+          title: 'This phone is not bound as a controller',
+          detail: 'Reload the page on your computer, then scan the QR again.',
+          retry: false,
+          fatal: true,
+        });
         break;
       }
       // `welcome` mints a fresh single-flight resume token on EVERY attach, so
@@ -226,40 +357,89 @@ conn.onMessage((msg) => {
       // presenting garbage.
       creds = loadCredentials();
       everPaired = true;
-      hud.set(CONN_STATE.PAIRED);
+      attempt = 0;
+      hud.set(CONN_STATE.PAIRED, { roomCode: msg.roomCode });
       // Input starts only once we are bound to a player.
       sender.start();
       break;
     }
     case 'connState':
-      hud.setFrom(msg.state); // never clobbers a live pairing or a fatal state
+      // The server sends 'connected' on every open and 'paired' after it binds
+      // us; both are already on the bar. Only a declared 'disconnected' is news.
+      if (msg.state === CONN_STATE.DISCONNECTED && !terminal) {
+        fail({
+          status: 'ended',
+          title: 'Session ended',
+          detail: 'The game server ended this session — re-scan the QR.',
+          retry: false,
+          fatal: false,
+        });
+      }
       break;
     case 'countdown':
       hud.countdown(msg.n);
       break;
     case 'sessionEnded':
       // The match/session is over — the phone's job ends with it.
-      shutDown(msg.reason, '', false);
+      if (terminal) break;
+      fail(sessionEndedFailure(msg.reason));
       break;
     case 'error':
-      if (PAIRING_DEAD.has(msg.code)) {
-        if (msg.code === 'bad_token' && !everPaired) {
-          // The QR was never honoured (too old, or already scanned once).
-          shutDown('pairing code invalid or expired — re-scan the QR', msg.message, true);
-        } else {
-          shutDown('session expired — re-scan the QR', msg.message, true);
-        }
-      } else {
-        hud.soft(msg.message); // unknown code: show it, keep the pairing
-      }
+      reject(msg.code, msg.message);
       break;
     case 'pong':
       // Liveness probe reply; nothing to render.
       break;
   }
-});
+}
 
-conn.connect();
+/** Dial (or re-dial) with a brand-new connection. Retires the old socket first
+ *  so a late close from it can never schedule a second dial; see `conn`. */
+function redial() {
+  if (Date.now() - lastDial < 400) return; // a stray double-tap
+  lastDial = Date.now();
+
+  const dead = conn;
+  dead.setHello(null);
+  dead.close();
+  // Silence any late frame from the retired socket.
+  dead.onStateChange(() => {});
+  dead.onMessage(() => {});
+
+  releaseInput();
+  disarmWatchdog();
+  terminal = false;
+  everOpened = false;
+
+  conn = new Connection();
+  conn.setHello(attach).onStateChange(onConnState).onMessage(onConnMessage);
+  hud.set(CONN_STATE.CONNECTING, bar());
+  try {
+    conn.connect();
+  } catch {
+    // `new WebSocket()` threw: the configured URL is not a dialable address,
+    // so nothing is (or can be) listening there.
+    hud.set('unreachable', { ...bar(), detail: unreachableHint() });
+  }
+}
+
+let lastDial = 0;
+hud.onRetry(redial);
+
+/** First dial — and the two ways it is refused before a byte leaves the phone. */
+if (!pairingToken && !creds) {
+  fail(noPairingCodeFailure());
+} else if (!pairingTokenPlausible && !creds) {
+  fail(malformedPairingCodeFailure());
+} else {
+  hud.set(CONN_STATE.CONNECTING, bar());
+  try {
+    conn.setHello(attach).onStateChange(onConnState).onMessage(onConnMessage);
+    conn.connect();
+  } catch {
+    hud.set('unreachable', { ...bar(), detail: unreachableHint() });
+  }
+}
 
 // --- HUD render loop (visual feedback only; input is sent on its own cadence) ---
 function frame() {

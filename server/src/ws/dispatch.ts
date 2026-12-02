@@ -68,7 +68,9 @@ function route(ctx: AppContext, ws: AppSocket, msg: ClientMessage): void {
     case 'createRoom': {
       if (!requireLaptopOrFresh(ws)) return;
       detach(ctx, ws);
-      const room = ctx.rooms.create();
+      // `mode` is optional on the wire; omitted = 'ffa'. The per-mode player
+      // cap (ffa 8 / duel 2 / practice 1) is decided by RoomManager.create.
+      const room = ctx.rooms.create(msg.mode ?? 'ffa');
       const player = newPlayer(room.players.size, msg.name);
       player.origin = ws.data.origin;
       room.addPlayer(player);

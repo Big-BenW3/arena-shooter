@@ -10,6 +10,15 @@ import { ROOM, type RoomMode } from '@arena/shared';
 import { makeRoomCode } from '../util/ids';
 import { Room } from './Room';
 
+/** Labeled defaults (per-mode player caps):
+ *   - 'ffa'      -> the configured MAX_PLAYERS (default 8);
+ *   - 'duel'     -> a private 1v1 room holds exactly 2 laptops;
+ *   - 'practice' -> a solo drill room holds exactly 1 laptop.
+ *  A further laptop joining a full room is refused in dispatch.joinRoom with
+ *  a mode-specific `room_full` error. */
+export const DUEL_MAX_PLAYERS = 2;
+export const PRACTICE_MAX_PLAYERS = 1;
+
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
 
@@ -28,7 +37,13 @@ export class RoomManager {
   create(mode?: RoomMode): Room {
     let code = makeRoomCode(ROOM.CODE_LENGTH);
     while (this.rooms.has(code)) code = makeRoomCode(ROOM.CODE_LENGTH);
-    const room = new Room(code, this.maxPlayers, mode ?? 'ffa', this);
+    const cap =
+      mode === 'duel'
+        ? DUEL_MAX_PLAYERS
+        : mode === 'practice'
+          ? PRACTICE_MAX_PLAYERS
+          : this.maxPlayers;
+    const room = new Room(code, cap, mode ?? 'ffa', this);
     this.rooms.set(code, room);
     return room;
   }

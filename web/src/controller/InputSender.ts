@@ -18,6 +18,11 @@ import type { Joystick } from './Joystick';
 import type { LookArea } from './LookArea';
 import type { Buttons } from './Buttons';
 
+/** Where to send frames. A provider (not a fixed reference) because the phone
+ *  dials a BRAND NEW connection every time the user hits RETRY, and a sender
+ *  holding the retired one would keep pumping into a dead socket. */
+export type ConnectionProvider = () => Connection;
+
 export class InputSender {
   private seq = 1;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -31,7 +36,7 @@ export class InputSender {
   private lastSentActive = false;
 
   constructor(
-    private readonly conn: Connection,
+    private readonly conn: ConnectionProvider,
     private readonly stick: Joystick,
     private readonly look: LookArea,
     private readonly buttons: Buttons,
@@ -76,6 +81,8 @@ export class InputSender {
       held,
       edges,
     };
-    this.conn.send({ t: 'input', input });
+    // The provider always returns the LIVE connection; a retired one would
+    // silently swallow every frame while the phone thought it was playing.
+    this.conn().send({ t: 'input', input });
   }
 }

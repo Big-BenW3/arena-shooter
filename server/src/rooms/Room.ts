@@ -6,6 +6,7 @@
 import type { LobbyState, MatchPhase, RoomMode, SessionEndedReason } from '@arena/shared';
 import { Player } from './Player';
 import { Simulation } from '../game/Simulation';
+import type { PracticeDrill } from '../game/practice';
 import { send } from '../ws/socket';
 import { config } from '../config';
 import type { RoomManager } from './RoomManager';
@@ -24,6 +25,9 @@ export class Room {
   readonly mode: RoomMode;
   readonly players = new Map<string, Player>();
   readonly sim: Simulation;
+  /** Practice-only drill (targets + bot). Spawned by `startMatch`; null in
+   *  every ffa/duel room, so the snapshot stays compact elsewhere. */
+  practice: PracticeDrill | null = null;
   /** Timestamp when the room became empty, for TTL cleanup. */
   emptySince: number | null = null;
   /** Round-robin spawn cursor (shared by initial placement + respawns). */

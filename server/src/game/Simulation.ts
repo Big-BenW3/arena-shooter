@@ -12,9 +12,11 @@
  *   1. dead players stand still (no move, no fire, not hittable) until respawn;
  *   2. movement for every living player: look, steer, jump, integrate
  *      horizontally (sub-stepped, wall-sliding), gravity + ground snap;
- *   3. soft body collision between living players (push apart by overlap/2,
+ *   3. practice drills step (practice rooms only): moving targets patrol,
+ *      the bot walks and fires, destroyed entities respawn on timers;
+ *   4. soft body collision between living players (push apart by overlap/2,
  *      then re-clamp against the world so a push can never trap a body);
- *   4. combat for every living player (cadence, ammo, hitscan, damage).
+ *   5. combat for every living player (cadence, ammo, hitscan, damage).
  */
 import type { Snapshot } from '@arena/shared';
 import type { Room } from '../rooms/Room';
@@ -102,10 +104,14 @@ export class Simulation {
 
     const now = Date.now();
     this.tick++;
-    this.matchTimeLeftMs -= dt * 1000;
-    if (this.matchTimeLeftMs <= 0) {
-      endMatch(this.room);
-      return;
+    // PRACTICE: no time limit and no results — the drill runs until the laptop
+    // leaves (the room is swept when its last player goes).
+    if (this.room.mode !== 'practice') {
+      this.matchTimeLeftMs -= dt * 1000;
+      if (this.matchTimeLeftMs <= 0) {
+        endMatch(this.room);
+        return;
+      }
     }
 
     this.moves.prune([...this.room.players.keys()]);
@@ -131,6 +137,12 @@ export class Simulation {
       this.movePlayer(p, dt);
     }
     if (this.room.phase !== 'live') return;
+
+    /* ---- practice drills: targets patrol, the bot hunts (tick-time driven).
+     * Runs before player combat so a shot always resolves against this tick's
+     * target/bot positions. Targets and bots are NEVER colliders, so this can
+     * never move or block a player. ---- */
+    this.room.practice?.step(this.room, dt);
 
     /* ---- soft body collision: players push apart, never into geometry ---- */
     resolvePlayers(this.room);

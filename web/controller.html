@@ -21,11 +21,34 @@
   @media (orientation:portrait){ #rotate{display:grid} }
   /* Status pill: pinned below the notch, never under it (viewport-fit=cover
      means the whole screen is ours to draw into). */
-  #conn{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);
-    font-size:12px;background:rgba(0,0,0,.4);padding:4px 10px;border-radius:999px;white-space:nowrap;max-width:92vw;
-    overflow:hidden;text-overflow:ellipsis}
+  /* Connection DIAGNOSTIC BAR. Lives at the top of the screen, clear of the
+     notch and rounded corners, and never eats a game touch (pointer-events:none
+     on the bar, auto only on its RETRY button). Every state names WHICH server
+     it is dialing, so a stuck phone says why instead of just "connecting…". */
+  #conn{position:fixed;z-index:2;pointer-events:none;
+    top:calc(6px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);
+    display:flex;flex-direction:column;align-items:center;gap:1px;
+    box-sizing:border-box;width:max-content;max-width:calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px) - 16px);
+    padding:6px 12px 7px;border-radius:12px;background:rgba(20,15,11,.82);
+    text-align:center;font-size:13px;line-height:1.25;font-weight:600;
+    -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  #conn-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  /* Server + attempt, and the server's own words / next step. */
+  #conn-url,#conn-detail{font-size:11px;font-weight:400;line-height:1.25;opacity:.78;
+    max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #conn-url{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  #conn[hidden],#conn[data-state="paired"] #conn-url{display:none}
+  #conn-retry{pointer-events:auto;margin-top:4px;min-height:30px;padding:4px 14px;
+    border:0;border-radius:999px;background:#f4efe6;color:#140f0b;
+    font:inherit;font-size:12px;font-weight:700;-webkit-tap-highlight-color:transparent}
+  #conn-retry[hidden]{display:none}
+  /* State colours: green = good, amber = stuck-but-recoverable (retry),
+     red = can't reach / dead. Same palette as the rest of the controller. */
+  #conn[data-state="connecting"],#conn[data-state="connected"],#conn[data-state="waiting"]{background:rgba(20,15,11,.86)}
   #conn[data-state="paired"]{background:rgba(46,158,91,.92)}
-  #conn[data-state="reconnecting"],#conn[data-state="disconnected"],#conn[data-state="fatal"]{background:rgba(255,90,82,.92)}
+  #conn[data-state="reconnecting"],#conn[data-state="expired"]{background:rgba(196,132,40,.94)}
+  #conn[data-state="unreachable"],#conn[data-state="disconnected"],#conn[data-state="fatal"]{background:rgba(255,90,82,.94)}
+  #conn[data-state="ended"]{background:rgba(58,48,41,.94)}
   /* Big match-start countdown. Purely cosmetic: it must never eat a touch. */
   #count{position:fixed;inset:0;display:grid;place-items:center;z-index:5;pointer-events:none;
     font-size:22vmin;font-weight:800;letter-spacing:-.02em;
@@ -44,7 +67,12 @@
 <body>
   <!-- PHONE controller. Landscape. Left joystick = move, right surface = look,
        buttons = actions. All drawn/handled in the controller module. -->
-  <div id="conn">connecting…</div>
+  <div id="conn" role="status" aria-live="polite">
+    <span id="conn-text">Connecting…</span>
+    <span id="conn-url" hidden></span>
+    <span id="conn-detail" hidden></span>
+    <button id="conn-retry" type="button" hidden>Retry</button>
+  </div>
   <canvas id="pad"></canvas>
   <div id="count" hidden></div>
   <div id="fatal" hidden></div>
