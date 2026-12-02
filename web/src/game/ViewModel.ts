@@ -105,11 +105,17 @@ export class ViewModel {
   private readonly flashMat: THREE.MeshBasicMaterial;
   private readonly flash: THREE.Mesh;
   private readonly flashLight: THREE.PointLight;
-  private readonly reduced: boolean;
+  /** media query kept alive so a preference change mid-session is honoured. */
+  private readonly reducedMq: MediaQueryList | null;
+  private reduced: boolean;
+  /** Live listener — reassigning `reduced` keeps the stance logic honest when
+   *  the OS setting flips without a reload. */
+  private readonly onReducedChange = (e: MediaQueryListEvent) => { this.reduced = e.matches; };
 
   constructor(scene: THREE.Scene, viewCamera: THREE.PerspectiveCamera) {
     this.viewCamera = viewCamera;
-    this.reduced = matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    this.reducedMq = matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
+    this.reduced = this.reducedMq?.matches ?? false;
     viewCamera.layers.set(LAYER);
     this.root.name = 'viewmodel';
     this.root.layers.set(LAYER); // world pass (main camera) never draws the gun
@@ -151,6 +157,31 @@ export class ViewModel {
     }
 
     scene.add(viewCamera); // parented so the gun (layer 1) is traversed
+
+    // Honour a mid-session reduced-motion change (OS toggle, devtools emulation).
+    this.reducedMq?.addEventListener('change', this.onReducedChange);
+  }
+
+  /** Unparent + free GPU resources. Safe to call once; the game client never
+   *  hot-reloads the view model, but this keeps the listener from outliving it. */
+  dispose(): void {
+    this.reducedMq?.removeEventListener('change', this.onReducedChange);
+    const scene = this.viewCamera.parent;
+    this.viewCamera.remove(this.root);
+    scene?.remove(this.viewCamera);
+    this.flash.geometry.dispose();
+    this.flashMat.dispose();
+    this.flashLight.dispose();
+    for (const gun of this.guns.values()) {
+      gun.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.geometry.dispose();
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) m.dispose();
+        }
+      });
+    }
+    this.guns.clear();
   }
 
   get weapon(): WeaponId {

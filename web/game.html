@@ -36,11 +36,13 @@
   #vignette.on{animation:hurt .46s ease-out}
   @keyframes hurt{0%{opacity:0}14%{opacity:1}100%{opacity:0}}
 
-  #status{position:fixed;left:12px;top:10px;font-size:13px;background:rgba(0,0,0,.4);padding:6px 10px;border-radius:8px}
+  #status{position:fixed;left:12px;top:10px;font-size:13px;background:rgba(26,20,16,.55);padding:6px 10px;border-radius:8px;
+          border:1px solid rgba(255,233,199,.14)}
 
   /* link + vitals */
   #net{position:fixed;right:12px;top:10px;display:flex;align-items:center;gap:8px;
-       background:rgba(0,0,0,.4);padding:6px 10px;border-radius:8px;font-size:13px}
+       background:rgba(26,20,16,.55);padding:6px 10px;border-radius:8px;font-size:13px;
+       border:1px solid rgba(255,233,199,.14)}
   .dot{width:10px;height:10px;border-radius:50%;background:#888}
   .dot.good{background:#5fd35f}.dot.ok{background:#ffc02e}.dot.bad{background:#ff5a52}
   .dot.unknown{background:#7a7a7a}
@@ -98,7 +100,7 @@
     <div id="hitmarker">
       <i class="d a"></i><i class="d b"></i><i class="d c"></i><i class="d e"></i>
     </div>
-    <div id="status">connecting…</div>
+    <div id="status" aria-live="polite">connecting…</div>
     <div id="net"><span id="net-dot" class="dot unknown"></span><span id="rtt">-- ms</span></div>
     <div id="vitals">
       <div id="health">--</div>

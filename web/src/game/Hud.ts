@@ -76,6 +76,11 @@ export class Hud {
   private readonly endedRetryBtn = $('ended-retry') as HTMLButtonElement;
   private readonly hitmarkerEl = $('hitmarker');
   private readonly vignetteEl = $('vignette');
+  /** Focus holder for overlays: buttons are real <button>s, so they already work
+   *  with Tab/Enter/Space; this additionally MOVES focus to the primary action
+   *  when an overlay opens and restores it on close, so a keyboard player never
+   *  has to hunt for the button. */
+  private lastFocus: HTMLElement | null = null;
 
   private lastVitals: Vitals | null = null;
   private hitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -149,6 +154,30 @@ export class Hud {
 
   hideCountdown(): void {
     this.countdownEl.hidden = true;
+    this.restoreFocus();
+  }
+
+  /** Remember the focused element before an overlay steals the screen. */
+  private stashFocus(): void {
+    if (this.lastFocus === null && document.activeElement instanceof HTMLElement) {
+      this.lastFocus = document.activeElement;
+    }
+  }
+
+  /** Move focus to the overlay's primary action (nothing to do if it is hidden,
+   *  and never yank focus back once the user has moved it somewhere else —
+   *  overlays are re-rendered from network frames, not just opened once). */
+  private focusPrimary(btn: HTMLElement | null, scope?: HTMLElement): void {
+    if (!btn || btn.hidden) return;
+    if (scope && scope.contains(document.activeElement)) return;
+    btn.focus();
+  }
+
+  /** Return focus to the page after the last overlay closes. */
+  private restoreFocus(): void {
+    const prev = this.lastFocus;
+    this.lastFocus = null;
+    if (prev && prev.isConnected) prev.focus();
   }
 
   showResults(scores: ScoreEntry[], opts: { isHost: boolean; localId: string }): void {
@@ -170,10 +199,13 @@ export class Hud {
       ? 'Start another round?'
       : 'Waiting for the host to start a rematch…';
     this.resultsEl.hidden = false;
+    this.stashFocus();
+    this.focusPrimary(this.rematchBtn, this.resultsEl);
   }
 
   hideResults(): void {
     this.resultsEl.hidden = true;
+    this.restoreFocus();
   }
 
   onRematch(fn: () => void): void {
@@ -185,6 +217,8 @@ export class Hud {
     this.endedReasonEl.textContent = ENDED_REASON[reason] ?? 'The session ended.';
     this.endedRetryBtn.hidden = !opts.canRetry;
     this.endedEl.hidden = false;
+    this.stashFocus();
+    this.focusPrimary(this.endedRetryBtn, this.endedEl);
   }
 
   /** `resume_failed`: the single-flight token is spent, so there is no way back
@@ -195,6 +229,9 @@ export class Hud {
       'This room session is no longer valid. Go back to the lobby to create or join a room.';
     this.endedRetryBtn.hidden = true;
     this.endedEl.hidden = false;
+    this.stashFocus();
+    // The only way out is the lobby button, which main.ts owns the handler for.
+    this.focusPrimary($('ended-lobby'), this.endedEl);
   }
 
   onRetry(fn: () => void): void {
