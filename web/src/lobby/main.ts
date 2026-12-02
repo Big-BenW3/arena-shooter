@@ -3,12 +3,21 @@
  * requests a pairing token → QR, renders the player list + readiness, and lets
  * the host start the match (which routes everyone to the game client).
  *
+ * ROOM MODES (LobbyState.mode, set at createRoom):
+ *   ffa      — the default lobby, up to MAX_PLAYERS;
+ *   duel     — a PRIVATE 1v1: exactly 2 players, the room code is the invite,
+ *              and the lobby carries a badge + a "share this code" hint;
+ *   practice — the solo drill room (1 player); practice.html creates those
+ *              itself, so the lobby only shows the badge if one lands here.
+ * A join that the server refuses (a full duel/practice room → `room_full`)
+ * surfaces as an inline banner with a plain-language reason.
+ *
  * Resume credentials: every `welcome` (createRoom / joinRoom) carries a fresh
  * single-flight `resumeToken`. We store it with the playerId + roomCode so the
  * game page (a NEW socket after navigating away) can send `resume` as its
  * first frame and re-bind to the same player — see game/NetClient.ts.
  */
-import type { ServerMessage, LobbyState, PlayerStatus } from '@arena/shared';
+import type { ServerMessage, LobbyState, PlayerStatus, RoomMode } from '@arena/shared';
 import { Connection } from '../net/Connection';
 import { saveCredentials, clearCredentials } from '../net/session';
 import { renderQR } from './qr';
@@ -35,6 +44,8 @@ function hello() {
   const intent = sessionStorage.getItem('arena.intent');
   if (intent === 'join') {
     conn.send({ t: 'joinRoom', roomCode: sessionStorage.getItem('arena.code') ?? '', name });
+  } else if (intent === 'duel') {
+    conn.send({ t: 'createRoom', name, mode: 'duel' });
   } else {
     conn.send({ t: 'createRoom', name });
   }
@@ -74,8 +85,8 @@ function handle(msg: ServerMessage) {
       // Nothing to resume into — drop the credentials and go home.
       clearCredentials();
       $('countdown').hidden = true;
-      alert(`Session ended (${msg.reason}). Create or join a new room.`);
-      location.href = '/';
+      showError(`Session ended (${msg.reason}) — create or join a new room.`);
+      window.setTimeout(() => { location.href = '/'; }, 2500);
       break;
     case 'error':
       if (msg.code === 'resume_failed') {
@@ -84,9 +95,36 @@ function handle(msg: ServerMessage) {
         hello();
         return;
       }
-      alert(msg.message);
+      showError(errorCopy(msg.code, msg.message));
       break;
   }
+}
+
+/** Server rejections in words a user can act on, shown inline (never an alert
+ *  that blocks the page). */
+function errorCopy(code: string, message: string): string {
+  switch (code) {
+    case 'room_full':
+      return 'That room is full — duel rooms hold exactly 2 players and practice rooms hold 1.';
+    case 'no_room':
+      return 'No room with that code — check it with the host.';
+    case 'bad_token':
+      return 'That pairing code is no longer valid — ask for a new one.';
+    case 'unpaired':
+      return message;
+    default:
+      return message;
+  }
+}
+
+/** Inline, dismissible banner for anything the server refused. */
+function showError(text: string): void {
+  $('error-text').textContent = text;
+  $('error').hidden = false;
+}
+
+function dismissError(): void {
+  $('error').hidden = true;
 }
 
 function requestPairing() {
@@ -106,10 +144,47 @@ function renderLobby(lobby: LobbyState) {
   const start = $('start') as HTMLButtonElement;
   start.hidden = !(isHost && phase === 'lobby');
   $('ready').classList.toggle('on', ready);
-  $('wait-note').textContent = unpairedNote(lobby.players);
+  renderMode(lobby);
+  $('wait-note').textContent = waitNote(lobby);
   // The countdown's final frame normally drives the navigation; if it is ever
   // missed (tab wake, dropped frame), the phase does it instead.
   if (phase === 'live' || phase === 'results') goToGame();
+}
+
+/** Mode badge + the per-mode copy around the room code. */
+function renderMode(lobby: LobbyState): void {
+  const badge = $('mode-badge');
+  badge.hidden = lobby.mode === 'ffa';
+  badge.textContent = MODE_BADGE[lobby.mode] ?? '';
+  $('code-hint').textContent =
+    lobby.mode === 'duel'
+      ? 'Share this code with your friend — the room is private and holds exactly two players.'
+      : lobby.mode === 'practice'
+        ? 'This is a private practice room. Scan the QR and start the drill.'
+        : 'Tell your friends this code — they join from the home screen.';
+}
+
+const MODE_BADGE: Record<RoomMode, string> = {
+  ffa: '',
+  duel: '1v1 · private',
+  practice: 'Practice',
+};
+
+/** What the room is waiting for, per mode. */
+function waitNote(lobby: LobbyState): string {
+  if (phase !== 'lobby') return '';
+  if (lobby.mode === 'duel') {
+    if (lobby.players.length < lobby.maxPlayers) {
+      return `Waiting for your opponent — share code ${lobby.roomCode}`;
+    }
+    return unpairedNote(lobby.players);
+  }
+  if (lobby.mode === 'practice') {
+    return lobby.players[0]?.controllerPaired
+      ? 'Phone connected — press Start Match to run the drill.'
+      : 'Scan the QR with your phone to start the drill.';
+  }
+  return unpairedNote(lobby.players);
 }
 
 let navigating = false;
@@ -158,3 +233,4 @@ $('start').addEventListener('click', () => {
   if (isHost && phase === 'lobby') conn.send({ t: 'startMatch' });
 });
 $('repair').addEventListener('click', () => requestPairing());
+$('error-dismiss').addEventListener('click', dismissError);

@@ -2,53 +2,301 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1410">
+<meta name="color-scheme" content="dark">
 <title>Practice · Arena Shooter</title>
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#000}
-  #view{display:block;width:100vw;height:100vh;cursor:crosshair}
-  #hud{position:fixed;inset:0;pointer-events:none;color:#fff;font-family:system-ui,sans-serif}
-  #crosshair{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;opacity:.85}
-  #hitmark{position:fixed;left:50%;top:50%;width:26px;height:26px;margin:-13px;border-radius:50%;
-           border:2px solid #ffc02e;opacity:0;transform:scale(.6)}
-  #hitmark.on{opacity:1;transform:scale(1)}
-  #scoreboard{position:fixed;left:12px;top:12px;background:rgba(0,0,0,.4);padding:10px 14px;border-radius:10px}
-  #score{font-size:30px;font-weight:800;line-height:1}
-  #hits{font-size:13px;opacity:.85}
-  #vitals{position:fixed;left:12px;bottom:12px;display:flex;gap:18px;align-items:flex-end;
-          font-variant-numeric:tabular-nums;text-shadow:0 2px 6px rgba(0,0,0,.6)}
-  #ammo{font-size:26px;font-weight:800}
-  #ammo.low{color:#ff5a52}
-  #weapon{font-size:13px;opacity:.8;text-transform:uppercase;letter-spacing:1px}
-  #mode{position:fixed;right:12px;bottom:12px;font-size:12px;opacity:.7;text-align:right;max-width:46vw}
-  #hint{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);font-size:13px;opacity:.85;
-        background:rgba(0,0,0,.45);padding:8px 14px;border-radius:999px;text-align:center}
-  b{color:#ffc02e}
-  #restart{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:auto;
-           background:#ff7a2f;color:#fff;font-weight:700;border:2px solid #241c17;border-radius:12px;
-           padding:14px 22px;cursor:pointer;font-size:16px}
-  #restart[hidden]{display:none}
+/* ============================================================================
+   Practice drill (laptop side). Same warm toy palette + type scale as the
+   landing page and the lobby, so the screens read as one product.
+
+   Element IDs are the contract with the modules:
+     src/game/Hud.ts   -> health, ammo, weapon, rtt, net-dot, status,
+                          overlay-countdown, cd-n, overlay-results, results-list,
+                          results-note, results-rematch, overlay-ended,
+                          ended-title, ended-reason, ended-retry, ended-lobby,
+                          results-lobby, hitmarker, vignette  (reuse, unchanged)
+     src/practice/*    -> view, leave, overlay-pair, qr, pair-hint, pair-code,
+                          repair, kb-btn, kb-state, kb-hint, drill-score,
+                          drill-hits, drill-down, input-mode
+   ========================================================================== */
+:root{
+  --bg:#1a1410; --panel:#241c17; --input:#120e0a;
+  --line:#3a2e24; --line-hi:#4b3a2b;
+  --cream:#f4efe6; --dim:#b8a88f; --mute:#8a7f6e;
+  --amber:#ffc02e; --amber-hi:#ffd155;
+  --orange:#ff7a2f; --orange-hi:#ff8f4d; --orange-lo:#a8460f;
+  --ok:#7bd389;
+  --font:ui-rounded,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{
+  margin:0; height:100vh; height:100dvh; overflow:hidden;
+  background:var(--bg); color:var(--cream); font-family:var(--font);
+  -webkit-font-smoothing:antialiased;
+}
+#view{display:block; width:100vw; height:100dvh; cursor:crosshair}
+
+/* HUD: pointer-events off everywhere except real controls. */
+#hud{position:fixed; inset:0; pointer-events:none; user-select:none;
+     -webkit-user-select:none; text-shadow:0 2px 8px rgba(0,0,0,.55)}
+
+/* crosshair + hitmarker + damage vignette (pointer-events never on) */
+#crosshair{position:fixed; left:50%; top:50%; width:24px; height:24px; transform:translate(-50%,-50%)}
+#crosshair .t,#crosshair .mid{position:absolute; background:#fff; box-shadow:0 0 0 1px rgba(26,20,16,.55)}
+#crosshair .t{opacity:.9}
+#crosshair .up,#crosshair .down{width:2px; height:8px; left:11px}
+#crosshair .up{top:0}#crosshair .down{bottom:0}
+#crosshair .left,#crosshair .right{height:2px; width:8px; top:11px}
+#crosshair .left{left:0}#crosshair .right{right:0}
+#crosshair .mid{left:11px; top:11px; width:2px; height:2px; border-radius:50%}
+#hitmarker{position:fixed; left:50%; top:50%; width:28px; height:28px; transform:translate(-50%,-50%); opacity:0}
+#hitmarker .d{position:absolute; width:8px; height:2px; background:#fff; box-shadow:0 0 0 1px rgba(26,20,16,.5)}
+#hitmarker .a{top:3px; left:1px; transform:rotate(45deg)}
+#hitmarker .b{top:3px; right:1px; transform:rotate(-45deg)}
+#hitmarker .c{bottom:3px; left:1px; transform:rotate(-45deg)}
+#hitmarker .e{bottom:3px; right:1px; transform:rotate(45deg)}
+#hitmarker.on{animation:hm .24s ease-out}
+@keyframes hm{
+  0%{opacity:0; transform:translate(-50%,-50%) scale(.55)}
+  18%{opacity:1; transform:translate(-50%,-50%) scale(1.05)}
+  100%{opacity:0; transform:translate(-50%,-50%) scale(1.3)}
+}
+#vignette{position:fixed; inset:0; opacity:0; --hurt:.5;
+  background:radial-gradient(ellipse at center,rgba(255,90,50,0) 42%,rgba(255,60,30,calc(.2 + .6*var(--hurt))) 100%)}
+#vignette.on{animation:hurt .46s ease-out}
+@keyframes hurt{0%{opacity:0}14%{opacity:1}100%{opacity:0}}
+
+/* shared HUD chip */
+.chip{background:rgba(26,20,16,.62); border:1px solid rgba(255,233,199,.14);
+      border-radius:12px; padding:8px 12px; font-size:13px; line-height:1.35}
+#status{position:fixed; left:12px; top:12px; font-weight:700; letter-spacing:.04em;
+        text-transform:uppercase; font-size:11px; color:var(--dim)}
+#net{position:fixed; right:12px; top:12px; display:flex; align-items:center; gap:8px;
+     font-variant-numeric:tabular-nums}
+.dot{width:10px; height:10px; border-radius:50%; background:#888}
+.dot.good{background:#5fd35f}.dot.ok{background:#ffc02e}.dot.bad{background:#ff5a52}
+.dot.unknown{background:#7a7a7a}
+
+/* drill score — the reason this page exists */
+#drill{position:fixed; left:12px; top:46px; min-width:132px}
+#drill .label{font-size:10px; font-weight:800; letter-spacing:.18em;
+              text-transform:uppercase; color:var(--mute)}
+#drill-score{font-size:34px; font-weight:900; line-height:1; color:var(--amber);
+             font-variant-numeric:tabular-nums}
+#drill-stats{display:flex; gap:12px; margin-top:4px; font-size:12px; font-weight:700; color:var(--dim)}
+#drill-stats span{color:var(--cream)}
+
+/* LEAVE — always visible, top right, above every overlay */
+#leave{
+  position:fixed; right:12px; top:56px; z-index:30; pointer-events:auto;
+  appearance:none; -webkit-appearance:none; font:inherit; font-weight:800; font-size:14px;
+  padding:11px 16px; border-radius:12px; cursor:pointer;
+  background:var(--orange); color:#fff; border:2px solid #8f3a10;
+  box-shadow:0 4px 0 var(--orange-lo), 0 10px 22px -12px rgba(0,0,0,.8);
+  transition:transform .12s ease, background-color .12s ease;
+}
+#leave:hover{background:var(--orange-hi)}
+#leave:active{transform:translateY(3px); box-shadow:0 1px 0 rgba(0,0,0,.5)}
+#leave:focus-visible{outline:3px solid var(--amber); outline-offset:3px}
+#leave kbd{font:inherit; font-size:11px; font-weight:800; opacity:.85; margin-left:6px;
+           border:1px solid rgba(255,255,255,.45); border-radius:5px; padding:1px 5px}
+
+/* vitals */
+#vitals{position:fixed; left:12px; bottom:12px; display:flex; gap:18px; align-items:flex-end;
+        font-variant-numeric:tabular-nums}
+#health{font-size:38px; font-weight:800; line-height:1}
+#health.low{color:#ff5a52; animation:pulse .9s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1; transform:scale(1)}50%{opacity:.55; transform:scale(1.09)}}
+#ammo{font-size:22px; font-weight:700}
+#ammo.empty{color:#ff5a52}
+#weapon{font-size:12px; opacity:.85; text-transform:uppercase; letter-spacing:1px;
+        color:var(--wep,#f4efe6)}
+
+/* which input is live */
+#input-mode{position:fixed; right:12px; bottom:12px; text-align:right; font-size:12px;
+            font-weight:700; color:var(--dim); max-width:46vw}
+#input-mode b{color:var(--amber)}
+#kb-hint{position:fixed; left:50%; bottom:18px; transform:translateX(-50%); text-align:center;
+         font-size:12.5px; font-weight:700; color:var(--cream); white-space:nowrap}
+#kb-hint[hidden]{display:none}
+#kb-hint b{color:var(--amber)}
+
+/* ------------------------------- overlays -------------------------------- */
+.overlay{position:fixed; inset:0; z-index:10; display:flex; flex-direction:column;
+         align-items:center; justify-content:center; gap:14px; text-align:center; padding:24px;
+         background:rgba(20,14,8,.86); pointer-events:auto; overflow:auto}
+.overlay[hidden]{display:none}
+.overlay h2{margin:0; font-size:clamp(22px,4vw,30px); font-weight:800; letter-spacing:-.02em}
+.overlay p{margin:0; color:var(--dim); font-size:14px; line-height:1.55; max-width:52ch}
+.overlay .small{font-size:12px; color:var(--mute)}
+#cd-n{font-size:120px; font-weight:900; color:var(--amber); line-height:1;
+      text-shadow:0 6px 24px rgba(0,0,0,.5)}
+#cd-n.on{animation:cdpop .4s cubic-bezier(.2,1.3,.4,1)}
+@keyframes cdpop{0%{transform:scale(1.7); opacity:0}55%{transform:scale(1); opacity:1}100%{transform:scale(1)}}
+#overlay-countdown p{margin:0; opacity:.85; font-weight:700}
+
+/* results */
+#results-list{list-style:none; margin:0; padding:0; min-width:min(520px,90vw)}
+#results-list li{display:grid; grid-template-columns:36px 1fr 90px 70px 90px; gap:10px;
+                 align-items:center; padding:10px 12px; border-radius:10px;
+                 background:rgba(255,233,199,.06); margin:6px 0; font-size:15px}
+#results-list li.me{outline:2px solid var(--amber)}
+#results-list .name{text-align:left; font-weight:800}
+#results-list .char{opacity:.6; font-size:12px; text-transform:uppercase; letter-spacing:1px}
+#results-list .kd,#results-list .score{text-align:right; font-variant-numeric:tabular-nums}
+#results-list .score{font-weight:800; color:var(--amber)}
+#results-note{opacity:.75; font-size:14px; margin:0}
+
+/* buttons */
+button{font:inherit}
+.btn{appearance:none; -webkit-appearance:none; font-weight:800; font-size:15px;
+     padding:13px 20px; border-radius:13px; cursor:pointer;
+     border:2px solid var(--line); background:var(--panel); color:var(--cream);
+     box-shadow:0 4px 0 rgba(0,0,0,.4);
+     transition:transform .12s ease, background-color .12s ease, border-color .12s ease}
+.btn--primary{background:var(--orange); border-color:#8f3a10; color:#fff;
+              box-shadow:0 4px 0 var(--orange-lo)}
+.btn:active{transform:translateY(3px); box-shadow:0 1px 0 rgba(0,0,0,.4)}
+.btn:focus-visible{outline:3px solid var(--amber); outline-offset:3px}
+.btn[hidden]{display:none}
+.btn[disabled]{opacity:.42; cursor:not-allowed; transform:none; box-shadow:0 4px 0 rgba(0,0,0,.25)}
+@media (hover:hover){.btn:hover{border-color:var(--line-hi); background:rgba(255,233,199,.08)}
+  .btn--primary:hover{background:var(--orange-hi); border-color:#8f3a10}}
+
+/* pairing screen: same QR card the lobby uses */
+#overlay-pair .card{
+  display:grid; grid-template-columns:auto minmax(0,1fr); gap:22px; align-items:center;
+  text-align:left; padding:20px; margin-top:4px;
+  background:linear-gradient(180deg, rgba(255,233,199,.055), rgba(255,233,199,.012));
+  border:2px solid var(--line); border-radius:20px;
+  box-shadow:0 14px 32px -20px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,233,199,.07);
+}
+/* White box: the QR must scan. Fixed size so nothing jumps. */
+#qr{background:#fff; color:var(--panel); padding:12px; border-radius:14px; display:grid;
+    place-items:center; width:200px; height:200px; font-size:13px; font-weight:700;
+    line-height:1.4; overflow:hidden}
+#qr canvas{display:block; max-width:100%; height:auto}
+#pair-copy{display:grid; gap:10px; min-width:0}
+#pair-hint{font-size:13px; color:var(--dim); margin:0; min-height:36px; line-height:1.5}
+#pair-code{font-size:clamp(22px,4vw,30px); font-weight:800; letter-spacing:.18em;
+           color:var(--amber); font-variant-numeric:tabular-nums; text-indent:.18em}
+#pair-code-label{font-size:10px; font-weight:800; letter-spacing:.18em;
+                 text-transform:uppercase; color:var(--mute)}
+#repair{font-size:12px; font-weight:800; padding:9px 14px; border:2px solid var(--line);
+        border-radius:11px; background:transparent; color:var(--dim); cursor:pointer;
+        justify-self:start}
+#repair:hover{color:var(--cream); border-color:var(--line-hi); background:rgba(255,233,199,.06)}
+#repair:active{transform:translateY(2px)}
+#repair:focus-visible{outline:3px solid var(--amber); outline-offset:3px}
+#repair[disabled]{opacity:.45; cursor:not-allowed}
+#fallback{display:grid; gap:8px; justify-items:center; max-width:56ch}
+#kb-state{font-size:12.5px; color:var(--amber); font-weight:700; margin:0; line-height:1.5;
+          min-height:18px}
+#kb-state[hidden]{display:none}
+
+/* small screens: the QR card stacks */
+@media (max-width:640px){
+  #overlay-pair .card{grid-template-columns:1fr; justify-items:center; text-align:center}
+  #pair-copy{justify-items:center}
+  #repair{justify-self:center}
+  #leave{font-size:13px; padding:10px 13px}
+  #leave kbd{display:none}
+}
+
+/* reduced motion: no pulsing / scaling, keep the plain flash */
+@media (prefers-reduced-motion: reduce){
+  #health.low{animation:none}
+  #cd-n.on{animation:none}
+  #hitmarker.on{animation:none; opacity:.92}
+  #vignette.on{animation:none; opacity:calc(.3 + .5*var(--hurt))}
+}
 </style>
 </head>
 <body>
-  <!-- Practice reuses the real movement/aim/weapon systems against stationary
-       + moving targets. Shares the game render client; networking is replaced
-       by a local instance of the server's authoritative simulation. -->
+  <!-- PRACTICE: a real server room (mode 'practice'), phone-first like a match.
+       Rendering reuses the game client's modules (two-pass FP camera + view
+       model + HUD); drill boards are rendered by src/practice/targets.ts. -->
   <canvas id="view"></canvas>
   <div id="hud">
-    <div id="crosshair"></div>
-    <div id="hitmark"></div>
-    <div id="scoreboard">
-      <div id="score">0</div>
-      <div id="hits">0/0 · 0%</div>
+    <div id="vignette"></div>
+    <div id="crosshair">
+      <i class="t up"></i><i class="t down"></i><i class="t left"></i><i class="t right"></i><i class="mid"></i>
     </div>
+    <div id="hitmarker">
+      <i class="d a"></i><i class="d b"></i><i class="d c"></i><i class="d e"></i>
+    </div>
+
+    <div id="status" aria-live="polite">connecting…</div>
+
+    <div id="drill" class="chip">
+      <div class="label">Drill score</div>
+      <div id="drill-score">0</div>
+      <div id="drill-stats"><span id="drill-hits">0 hits</span><span id="drill-down">0 down</span></div>
+    </div>
+
+    <div id="net" class="chip"><span id="net-dot" class="dot unknown"></span><span id="rtt">-- ms</span></div>
+
+    <!-- THE WAY OUT: always on screen, Esc works too. -->
+    <button id="leave" type="button">Leave practice<kbd>Esc</kbd></button>
+
     <div id="vitals">
+      <div id="health">--</div>
       <div id="ammo">--</div>
       <div id="weapon">—</div>
     </div>
-    <div id="hint"><b>WASD</b> move · <b>click</b> look+fire · <b>R</b> reload · <b>1-5</b> weapon · <b>Space</b> jump</div>
-    <div id="mode">input: —</div>
-    <button id="restart" hidden>Drill complete — run it again</button>
+
+    <div id="input-mode"></div>
+    <div id="kb-hint" hidden>
+      <b>WASD</b> move · <b>mouse</b> look · <b>click</b> fire · <b>R</b> reload · <b>Q</b> switch · <b>Space</b> jump · <b>Esc</b> leave
+    </div>
+
+    <!-- pairing screen: the phone is the intended controller -->
+    <div id="overlay-pair" class="overlay" hidden>
+      <h2>Practice drill</h2>
+      <p>Scan the code with your phone — it is the same controller you use in a match. The drill starts as soon as your phone is connected.</p>
+      <div class="card">
+        <div id="qr">Waiting for a code…</div>
+        <div id="pair-copy">
+          <div>
+            <div id="pair-code-label">Room code</div>
+            <div id="pair-code">----</div>
+          </div>
+          <p id="pair-hint">Point your phone camera at the code.</p>
+          <button id="repair" type="button" disabled>New code</button>
+        </div>
+      </div>
+      <div id="fallback">
+        <button class="btn" id="kb-btn" type="button">Use keyboard + mouse instead</button>
+        <p class="small">Fallback input: WASD move, mouse look, click fire, R reload, Q switch, Space jump. It drives you through a second controller socket, exactly like your phone would — and it takes the controller slot from your phone if you use both.</p>
+        <p id="kb-state" hidden></p>
+      </div>
+    </div>
+
+    <!-- countdown -->
+    <div id="overlay-countdown" class="overlay" hidden>
+      <div id="cd-n">5</div>
+      <p>Get ready — grab your phone</p>
+    </div>
+
+    <!-- end-of-match scoreboard (practice never ends; shown read-only if sent) -->
+    <div id="overlay-results" class="overlay" hidden>
+      <h2>Match over</h2>
+      <ul id="results-list"></ul>
+      <p id="results-note"></p>
+      <button id="results-rematch" hidden>Rematch</button>
+      <button class="btn" id="results-lobby" type="button">Back to lobby</button>
+    </div>
+
+    <!-- session ended / expired -->
+    <div id="overlay-ended" class="overlay" hidden>
+      <h2 id="ended-title">Session ended</h2>
+      <p id="ended-reason"></p>
+      <button class="btn" id="ended-retry" hidden>Reconnect</button>
+      <button class="btn btn--primary" id="ended-lobby" type="button">Back to lobby</button>
+    </div>
   </div>
   <script type="module" src="/src/practice/main.ts"></script>
 </body>

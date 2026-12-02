@@ -1,9 +1,14 @@
 /**
  * Landing page wiring. Stashes the chosen name/room into sessionStorage and
- * routes to the lobby or practice page. The lobby page opens the socket.
+ * routes to the lobby or the practice page. The lobby page opens the socket.
  *
  * Routes keep their exact contract (the lobby reads them back verbatim):
- *   sessionStorage: arena.name · arena.intent ('create' | 'join') · arena.code
+ *   sessionStorage: arena.name · arena.intent · arena.code
+ *     arena.intent = 'create'  → createRoom (the default ffa room)
+ *                   = 'join'    → joinRoom with arena.code
+ *                   = 'duel'    → createRoom {mode:'duel'} — a private 1v1
+ * Practice does not route through the lobby: practice.html creates its own
+ * practice room (mode 'practice') on the server.
  *
  * Polish over the bare bones:
  *  - the display name is remembered (localStorage) so returning players don't
@@ -19,6 +24,7 @@ const nameInput = $('name') as HTMLInputElement;
 const codeInput = $('code') as HTMLInputElement;
 const createBtn = $('create') as HTMLButtonElement;
 const joinBtn = $('join') as HTMLButtonElement;
+const duelBtn = $('duel') as HTMLButtonElement;
 const practiceBtn = $('practice') as HTMLButtonElement;
 const codeHint = $('code-hint');
 
@@ -62,7 +68,7 @@ codeInput.addEventListener('input', () => {
   syncJoin();
 });
 
-function go(intent: 'create' | 'join'): void {
+function go(intent: 'create' | 'join' | 'duel'): void {
   if (intent === 'join' && codeInput.value.length < CODE_LEN) {
     nudgeCode();
     return;
@@ -81,6 +87,7 @@ function go(intent: 'create' | 'join'): void {
 
 createBtn.addEventListener('click', () => go('create'));
 joinBtn.addEventListener('click', () => go('join'));
+duelBtn.addEventListener('click', () => go('duel'));
 practiceBtn.addEventListener('click', () => (location.href = '/practice.html'));
 
 // Enter: from the name field, a complete code means "join", otherwise "create";

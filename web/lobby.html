@@ -66,6 +66,33 @@ h1{margin:4px 0 0; font-size:clamp(26px,4vw,34px); font-weight:800; letter-spaci
       text-indent:.18em}
 .codecard__hint{margin:6px 0 0; font-size:12px; color:var(--mute); line-height:1.5}
 
+/* Mode badge: "1v1 · private" (duel) / "Practice" (practice rooms). Hidden for
+   the default ffa lobby, where there is nothing extra to say. */
+.mode-badge{
+  display:inline-flex; align-items:center; gap:8px; margin:0 0 0 10px; padding:5px 12px;
+  font-size:11px; font-weight:800; letter-spacing:.12em; text-transform:uppercase;
+  color:#241c17; background:var(--amber); border:2px solid #8a6410; border-radius:999px;
+  vertical-align:middle; box-shadow:0 3px 0 rgba(0,0,0,.35);
+}
+.mode-badge[hidden]{display:none}
+
+/* ------------------------- inline error (rejections) ---------------------- */
+/* Anything the server refuses — a full duel/practice room (`room_full`), a
+   missing room, a refused pairing — lands here instead of a blocking alert. */
+#error{
+  position:relative; z-index:1; margin:14px 0 0; padding:12px 44px 12px 14px;
+  font-size:14px; font-weight:700; line-height:1.5; color:var(--cream);
+  background:rgba(255,90,82,.14); border:2px solid rgba(255,90,82,.55); border-radius:14px;
+}
+#error[hidden]{display:none}
+#error-dismiss{
+  position:absolute; top:8px; right:8px; width:26px; height:26px; padding:0;
+  font:inherit; font-size:14px; font-weight:800; line-height:1; color:var(--dim);
+  background:transparent; border:0; border-radius:8px; cursor:pointer;
+}
+#error-dismiss:hover{color:var(--cream); background:rgba(255,233,199,.1)}
+#error-dismiss:focus-visible{outline:3px solid var(--amber); outline-offset:2px}
+
 /* --------------------------- connection / status -------------------------- */
 #status{font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;
         color:var(--mute); margin:14px 0 0; min-height:18px}
@@ -149,13 +176,15 @@ input:focus-visible{outline:none; border-color:var(--amber); box-shadow:0 0 0 4p
   <main class="wrap">
     <section>
       <p class="eyebrow">Arena Shooter</p>
-      <h1>Lobby</h1>
+      <h1>Lobby<span class="mode-badge" id="mode-badge" hidden></span></h1>
 
       <div class="codecard">
         <p class="codecard__label">Room code</p>
         <div class="code" id="code">----</div>
-        <p class="codecard__hint">Tell your friends this code — they join from the home screen.</p>
+        <p class="codecard__hint" id="code-hint">Tell your friends this code — they join from the home screen.</p>
       </div>
+
+      <p id="error" role="alert" hidden><span id="error-text"></span><button id="error-dismiss" type="button" aria-label="Dismiss error">×</button></p>
 
       <p id="status">connecting…</p>
       <ul id="players"></ul>

@@ -111,10 +111,12 @@ input::placeholder{color:#8a7f6e}
              box-shadow:0 4px 0 var(--orange-lo)}
 .btn--join{background:var(--amber); border-color:#8a6410; color:#241c17;
            box-shadow:0 4px 0 #a87c10}
+.btn--duel{background:var(--panel); border-color:var(--line-hi); color:var(--cream)}
 .btn--practice{color:var(--dim); background:transparent}
 @media (hover:hover){
   .btn--create:hover{background:var(--orange-hi)}
   .btn--join:hover{background:var(--amber-hi)}
+  .btn--duel:hover{border-color:var(--amber); color:var(--amber-hi)}
   .btn--practice:hover{color:var(--cream); border-color:var(--line-hi);
                        background:rgba(255,233,199,.06)}
 }
@@ -191,13 +193,17 @@ input:focus-visible{border-color:var(--amber); box-shadow:0 0 0 4px rgba(255,192
       <div class="actions">
         <button class="btn btn--create" id="create" type="button">Create Room</button>
         <button class="btn btn--join" id="join" type="button" disabled>Join Room</button>
+      </div>
+      <div class="actions">
+        <button class="btn btn--duel" id="duel" type="button">1v1 Duel</button>
         <button class="btn btn--practice" id="practice" type="button">Practice</button>
       </div>
     </div>
 
     <p class="note">
       <span><b>Create Room</b> shows a QR code on the next screen — point your phone camera at it to grab a controller.</span>
-      <span><b>Practice</b> runs on keyboard and mouse. No phone, no room, no waiting.</span>
+      <span><b>1v1 Duel</b> opens a private two-player room: share its code with one friend and the match starts when you are both ready.</span>
+      <span><b>Practice</b> is a solo drill against target boards and one bot — scan your phone, or fall back to keyboard + mouse.</span>
     </p>
   </main>
 
